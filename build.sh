@@ -148,13 +148,15 @@ licenses() {
     done | python3 -I licenses.py "$CARGO_HOME"/registry/src/index.crates.io-*/ vendor/mingw/LICENSE.TXT
 }
 release() {
+    version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+    # The chip tests have a list of their own and would stop at an old number only hours later.
+    grep -A1 '^name = "phydre-unlock"' chip-sim/Cargo.lock | grep -qxF "version = \"$version\"" || die "chip-sim/Cargo.lock names another version than Cargo.toml"
     chip
     windows_tools
     licenses | cmp - docs/THIRD-PARTY.txt || die "docs/THIRD-PARTY.txt is not up to date: ./build.sh licenses"
     cargo test -q --release --locked --workspace
     portable
     windows
-    version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
     name=phydre-unlock-$version
     rm -rf dist && mkdir -p "dist/$name"
     d=dist/$name

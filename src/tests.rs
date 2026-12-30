@@ -9,7 +9,7 @@ use crate::{
     usb::{Headset, Mode, Outcome, Progress, Seen},
     Page, Res, BS,
 };
-use std::{cell::RefCell, collections::BTreeMap, fs, path::PathBuf};
+use std::{cell::RefCell, collections::BTreeMap, fs, io::{Seek, SeekFrom, Write}, path::PathBuf};
 
 /// Storage of an imitation headset: blocks by their absolute number.
 type Disk = BTreeMap<u32, Page>;
@@ -888,10 +888,11 @@ fn undo_of_a_whole_backup() {
         fs::write(out.join(format!("{name}-notes.bin")), now[&NOTES]).unwrap();
         let copy = out.join(format!("{name}.img"));
         fs::copy(dir.join("APP.img"), &copy).unwrap();
-        let f = fs::OpenOptions::new().write(true).open(copy).unwrap();
+        let mut f = fs::OpenOptions::new().write(true).open(copy).unwrap();
         for x in changed.into_iter().filter(|x| *x != NOTES) {
             let at = x.checked_sub(Slot::A.first()).unwrap() as u64 * BS as u64;
-            std::os::unix::fs::FileExt::write_all_at(&f, &now[&x], at).unwrap();
+            f.seek(SeekFrom::Start(at)).unwrap();
+            f.write_all(&now[&x]).unwrap();
         }
     }
 }
