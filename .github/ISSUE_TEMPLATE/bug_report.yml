@@ -1,0 +1,67 @@
+name: Bug report
+description: Something failed or looked wrong in Phydre Unlock
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy first:** do **not** post your headset serial number, backups, private keys, or Wi-Fi passwords.
+        Use **Help and recovery → Save diagnostic report…** (or `phydre report`), which leaves serial numbers out automatically. Still read the file before attaching it.
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - Windows 11
+        - Windows 10
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Phydre Unlock version
+      placeholder: "e.g. 0.7.2"
+    validations:
+      required: true
+
+  - type: input
+    id: lumin
+    attributes:
+      label: Lumin OS version (if known)
+      placeholder: "e.g. 0.98.35 / A4C.220708.01, or unknown"
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did it stop?
+      options:
+        - USB driver / permissions
+        - Recovery check or unlock
+        - Pairing / auto-pair mode
+        - Apps (install, start, stop, remove)
+        - Backup or restore
+        - Undo unlock
+        - Command line or AI agent
+        - Window / layout
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Tell us what you clicked or ran, what you expected, and what the window or command line said.
+    validations:
+      required: true
+
+  - type: textarea
+    id: report
+    attributes:
+      label: Diagnostic report or log (no serial numbers)
+      description: Paste relevant lines from "Save diagnostic report…" or `phydre report`. Do not paste `phydre doctor`: it shows your serial number.
+      render: text

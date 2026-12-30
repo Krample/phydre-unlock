@@ -1,0 +1,12 @@
+target
+/vendor
+# never commit anything that came from a headset
+*.bin
+!/data/ml1-chip.bin
+*.img
+*.pem
+/units
+/mpk/roots
+*.mpk
+
+/dist

@@ -1,0 +1,86 @@
+# Troubleshooting
+
+In the window, **Help and recovery** reads the headset without writing and saves a report for a request for help. On the command line: `status`, `doctor` and `report`.
+
+After a check the headset waits with a dark display. The program says whether you may start it: hold Power for 15 seconds, then press it once, briefly.
+
+## During the unlock
+
+| You see | Do this |
+|---|---|
+| Keeps waiting after the two buttons | Is it off? Hold Power for about 15 seconds first. Then hold Volume Down + Power for 15 seconds or longer; a short press starts it normally. When it worked, a blue line runs along the lights of the Lightpack |
+| "Missed", again and again | Another USB port directly on the computer, a shorter cable, no hub. Four or five in a row are normal; twelve are not |
+| "Linux USB permission needed" does not go away | Press **Allow USB access**, then plug the cable in again. Linux by hand: `sudo cp 70-magic-leap-one.rules /etc/udev/rules.d/ && sudo udevadm control --reload` |
+| Windows: "Windows USB driver needed" or "no driver" stays | Windows needs an administrator's yes to give the headset's recovery mode a driver. Click "Allow USB access" and leave the program open. Windows may ask again at another USB port: that is how Windows works, nothing is broken. A running headset got its driver without a question, also after a restart. It worked on the one real computer where it was tried. The window says what Windows answered, and the report has all of it. Please send one. Until it works for you: [Zadig](https://zadig.akeo.ie), choose the device `0955:7818`, WinUSB, "Install Driver". Check the numbers: never replace the driver of another device |
+| Windows, version 0.5.4 or older: every try misses with "recovery mode did not come up (0 chips in recovery mode)" | Recovery mode is there, but Windows has no driver for it, and those versions did not notice. Pressing the buttons again does not help: use 0.5.5 or newer |
+| Windows, version 0.5.5: every try misses with "mark 4 of 10: Operation timed out" | That version probably went on after the chip had stopped answering, because Windows does not report that. Use 0.6.1 or newer: 0.6.0 got in on that computer. Several misses in a row are normal there too: about 4 of 10 tries miss |
+| Windows, version 0.6.0: "invalid packet header" while pairing, or "unexpected packet" at a restart | A false alarm: the headset leaves the cable for a moment then, and that version took it for an error. It is paired, or restarts, all the same. 0.6.1 waits for it |
+| Linux: the window does not open | Start it from a terminal and read the message. Everything also works there: `phydre help` |
+| Windows: the window does not open, or an error box says the window cannot be opened | The window needs OpenGL, which an old or missing graphics driver, a virtual machine or a remote desktop session may not offer. Update the graphics driver, or use `phydre.exe` from the zip with "command-line" in its name: it does everything the window does. Since 0.5.8 a box shows the reason; before that, nothing appeared at all |
+| "is neither the shipped nor the patched one" | Somebody changed this headset with another tool, or the release differs. Nothing was written. Undo it with that other tool first |
+| "is not supported" or "Only 0.98.35" | See [STATUS](STATUS.md) for other releases. The business edition also has a 0.98.35, with a build that begins with A4D instead of A4C: it does not fit either. We know no way to update without Magic Leap's servers |
+| "Start the headset once normally" | The headset's notes do not say which of its two systems it uses. Start it once, let it stand for two minutes, begin again |
+| "Do not turn on this headset yet" after a write | Do **not** start the headset. Let the program read again, or choose "Resume setup" or "Undo the unlock" once more: it finishes what is missing. The warning stays until then |
+| "noted a storage error" | The headset itself found a bad block before. Start it once normally and run `status`. If the message stays, do not go on: this case was never tried. The program itself changes nothing then |
+
+## The headset restarts for ever
+
+The system partition is changed, but the notes forbid that. It cannot damage itself this way. Put it into fastboot (from off, hold Volume Down + Power for 15 seconds or longer) and choose **Undo the unlock**, without the tick "Also forbid system changes again", or run `phydre undo`. Since 0.7.2 that allows changed blocks again even if nothing of ours is left on the headset; so far this was tried only on the computer. **Set up headset** allows them as well. If the program refuses, save a report and ask for help.
+
+This can happen after an undo with 0.7.1 or older, or with `--as-shipped`, if another tool had changed something that this program does not know. To find out beforehand: with the headset on and its root shell working, `phydre check-system` reads the whole system in a few minutes and names every changed block that is not from the unlock.
+
+## Pairing
+
+The headset does not agree when you connect:
+
+1. Wear the headset, so that it is awake, at its home menu. Press **Try again** and look for a question about USB debugging. It can also come late, when you put the headset on or some minutes after a restart, even when the program has already given up: tick the box to trust this computer, accept, and try again.
+2. Pull the cable out and put it in again, wait 10 seconds, try again.
+3. Still no question? Many new headsets never ask, because a hidden setting for developers is off on them. Press **Enable auto-pair mode** (the two buttons, like the unlock), connect when it has started, and then **Turn off auto-pair mode** (the two buttons again). Do not forget the last one: while it is on, no app can be installed. The same is under **Help and recovery**, **Temporary auto-pair mode** (**Turn on** and **Turn off**; on the command line: `phydre pairing-help on` and `off`).
+
+The headset remembers the computer afterwards.
+
+## Root shell
+
+"Connected, but root access did not respond", while apps can be installed:
+
+1. Give the headset two minutes after its start, keep it awake, and try again.
+2. Start it once more normally and try again. The channel starts with the headset.
+3. Check the headset. All lines that begin with ROOT and EXP must say "changed". If not, unlock again; it adds what is missing. SPOT says "as shipped", or "changed" if a version up to 0.6.1 unlocked this headset; both are fine.
+4. The app `com.magicleap.dcapairing` must be in the list of apps.
+
+A command gets 90 seconds here. For longer work let it run in the background and write to a file.
+
+## Backup and restore
+
+| You see | Do this |
+|---|---|
+| "Backup and restore require root access" | Right after a start wait two minutes and press **Try again**. If this headset never had the root shell, press **Review setup** and allow root there. It is like the first unlock, with the two buttons |
+| "Folder unavailable" | The backups lie on a disk that is not plugged in. Plug it in and press **Refresh**, or press **Change…** |
+| "Headset disconnected" | Is the cable in, and the headset awake? Put it on for a moment to wake it. The work goes on by itself when it is back. If this happens again, open **Settings > Device > Sleep** in the headset and switch sleep off. Switch it on again afterwards |
+| The time left jumps | It is a guess from the pace so far. The headset copies some parts for itself first, up to a minute, and the bar waits meanwhile. At the end of each large partition it compares everything once more |
+| The computer runs out of room | Open the **Saved backups** tab and delete old ones, or press **Change…** and choose a larger disk |
+| "A restore … was cut off and may still need this backup" when deleting | Finish that restore first. Then the backup can go |
+| "Previous restore was interrupted" | Choose the same backup and restore it once more. It goes on with what is missing |
+| Files "in use and not put back" | Often they do not matter. If they do, tick "Also replace files currently in use" and restart the headset right afterwards |
+| "made with another version of the system" or "belongs to the headset" | This backup does not fit. Nothing was written |
+| Something is worse after a restore | Restore the backup called "previous files replaced by restore" |
+
+## Apps
+
+| You see | Do this |
+|---|---|
+| Black screen, or it closes at once | Native app: uninstall, install again **wearing the headset**, and accept the certificate |
+| "nobody answered its question whether to trust" | The app is there, but most likely cannot start. Try it. If it closes at once, remove it (what it had saved is lost), put the headset on, install it again, and accept the question about its developer |
+| "a few seconds later it was not running" after **Start** | Look into the headset. Either the app was done, or the headset does not trust the app's developer (see the line above), or the app crashed: some old apps need servers that are gone |
+| "Save a copy" says that the app was not published in the store | The headset keeps no complete copy of another developer's native app. Only the original `.mpk` file can be installed again |
+| "on the headset already, with another signature" | It was installed from another computer, or is a copy made with "Save a copy" over the original. Remove it in the list of apps, then install it again. What it had saved is lost |
+| "no headset found" right after a start | The headset must be awake. Pull the cable out of the Lightpack, wait 5 seconds, plug it in again, and give it 10 seconds |
+| The headset shows a wrong date or time | It sets its clock only online. A new one showed 8 July; pairing, apps and backups worked all the same |
+| "the headset is busy" | Another window, a terminal or an AI agent works with it, and the message says who. Wait until that is done. If it hangs, stop that program; nothing else has to be cleaned up |
+| Something else | `phydre log > log.txt` right after the failure. Read it before you share it |
+
+## The headset stays dark
+
+- After the change it should start by itself. If not after two minutes: press Power once, briefly.
+- Switched off with the cable in, it goes into charging mode: dark and not on USB. Press Power once, briefly, and wait two minutes.
+- Otherwise pull the cable, hold Power until it is off, start it, and plug in when the display is on.

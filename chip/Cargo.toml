@@ -1,0 +1,20 @@
+[package]
+name = "ml1-chip"
+version = "1.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "The program that runs on the headset's chip: reads and changes a few storage blocks"
+
+[workspace]
+
+[[bin]]
+name = "ml1-chip"
+test = false
+bench = false
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"

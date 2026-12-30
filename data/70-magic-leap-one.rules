@@ -1,0 +1,4 @@
+# Magic Leap One: fastboot, Lumin, and the chip's recovery mode. For the user at the computer.
+SUBSYSTEM=="usb", ATTR{idVendor}=="2c55", ATTR{idProduct}=="b100", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="2c55", ATTR{idProduct}=="a100", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="0955", ATTR{idProduct}=="7818", MODE="0660", TAG+="uaccess"

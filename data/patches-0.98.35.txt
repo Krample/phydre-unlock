@@ -1,0 +1,132 @@
+# Patch table for Magic Leap One, Lumin OS 0.98.35 (ml/phaedra_full/phaedra:0.98.35/A4C.220708.01/78).
+# Holds no keys and no firmware: only positions, SHA-256 sums, and the 16-byte pieces that change.
+# These blocks are the same on every headset with this release, encrypted as they lie in storage.
+#
+# patch  name  group  what it does
+# file   path  offset of the change in the readable file (for reference)
+# block  number inside the system partition  SHA-256 as shipped  SHA-256 patched
+# unit   offset in the block  16 bytes as shipped  16 bytes patched
+# parity block  offset  2 bytes as shipped, or - where they differ between headsets (a hint; the headset's own bytes are always used)
+# The order counts: patches are written from top to bottom and taken back from bottom to top.
+
+patch MXS-2 base installer accepts a package whose signer Magic Leap does not know
+file /system/lib64/libinstallutils.so 0x25860
+block 154063 27a8105f2053120228df55d91c91f7d86b2c029b4f5776ee2426be1f644a12fc 928415d28fecbc41974b5abdd77a2b194d90a7b69b3f47e0c917cc8720a552c4
+unit 0x860 f8040c8a996d4358d83ee18499ed4e31 b5300b99b65b99f149ce55a9636064dc
+parity 2092728 0x0c0 19e3
+
+patch MXS-1 base script apps: the check of the script list always passes
+file /system/lib64/libsecure_app_management.so 0x12050
+block 409203 767bae85063db1d6de3fbf5191f76087bb9eb5d67b9d4e46dff2c3064e9983e8 3ccc60cfd21c58ac20aa1fe032ed0ea4c6a31eb21ac3a44b84277eb09fdcbc01
+unit 0x050 37f286156920711518ef08d86416538a 8db6b3e9a21969683f0f23436ac767d2
+parity 2093057 0x0a0 6ef0
+
+patch OOBE-1 setup first-run setup finishes by itself: no Wi-Fi, no Magic Leap ID
+file /system/bin/oobeservice 0x1ae70
+block 31095 514b909756d70844e77fd06f6c217e2eed064542f54284dbb782322df47fa1aa 6d52ef94ec492ce3d3181b1f839ff4802f846867adf192228adb3b4ef6d34356
+unit 0xe70 ffaef776558c9c4eb99afe881ab53dd4 adf99031acc3eae4dca4e1d8287bc267
+parity 2093542 0xce0 6065
+
+patch NAT-1 native the developer certificate inside a package is registered without asking the cloud
+file /system/lib64/libsecure_app_management.so 0x15ad0
+block 409206 689e7feea0593072b3f6b355ee907cbb3f0f205663eb54b59fa5ebce36db025e e927adfa791a39eb99612cb1e72c02de21d0e469f121465b1c1252b9b57ee1c9
+unit 0xad0 2cb503ac244f4a625b077fe14a04706c 16a565e45576f902cabcc9f11fe12f85
+parity 2093064 0x5a0 1563
+
+patch NAT-2 native expired developer certificates are accepted by the installer
+file /system/lib64/libsecure_app_management.so 0x160f4
+block 409207 9de80fbf337dbebdb1774d78e41a977b9e65bf030bd84141c6df80f2a106d21f 62c5a2bc116e65ea845f610feab86b5d89542bc3569fb2cc7681e57ae8febfdf
+unit 0x0f0 674185e6a19efc09a565e3bba988ce0c c3adf3d6227c066b40d43d77668d655c
+parity 2093065 0x1e0 d348
+
+patch NAT-3 native the "allow untrusted sources" setting is not needed
+file /system/bin/packagemanagerservice 0x3fc70
+block 31189 e0be4d84f9295a910c6a78915935334ac4d57ab17d72394596dc9b0727ad8449 7b93ec97e4d2373393baee3a75cd4b5af7199bac65d92624d0d637b31d0923a3
+unit 0xc70 2751226cf253e4f11e816f766944fabe 4cd81e9e4d21ac28c0cce9d8622e36e1
+parity 2093730 0x8e0 2562
+
+patch EXP-1 export optional: installed store apps can be listed and copied to the computer
+file /system/bin/mlpm 0x193a4
+block 29798 550ad7da7aab74aa14ea0bb3a75b84e0d59a1d8614e916b9b00f1494d48c4580 b00824c51043cb353a705cae7d1fb1638aafbade79d59c63a06f6433ac53fe3e
+unit 0x3a0 ec4ea6c139f83b52be80ec015a5d2a10 a1f740092efd584fbea73b225654a225
+unit 0x6b0 700f616724149cd7d26e2c1a38ebc53d 642740e6fc33c7cfec544c18bf42ab11
+unit 0x6c0 96bcd5b994b5db0d9cd001bf27b1fa82 db52367c5f1a67a6ec0fbc5cdfe06a58
+parity 2090947 0x740 9cec
+
+patch SPOT-1 old only up to 0.6.1, never applied any more: the DrGInvaders start picture made a file that marks a place the computer can read (names)
+file /system/ml-app/com.magicleap.invaders/invaders_splash_app 0x3100
+block 359487 dbfc0ff95559861f18a6a55c3d23a0288964442004d3f1a9dc9e0534da685b48 5e7008d9cd2470a8b516eb2f3255f694e753ac4f6a033679c5f3c940e9d3ef1a
+unit 0x100 39f2cc321def350f2454f9b94aecbbbc f3c5c596eabcae8f770ec2624c8bc118
+unit 0x110 e506f50785ab40762734c7143088867d a8546b34593b5b2641770184ab0dcf31
+unit 0x120 f7d5b6d500b8ab0e392734e9cb676e80 a01edc89712f937a90cad9aca82307ec
+unit 0x130 be889a5f28e3333b1c723668635f3b69 67a66d78928669498bda9107e3c51df8
+parity 2092325 0x200 e451
+
+patch SPOT-2 old the same (code, first part)
+file /system/ml-app/com.magicleap.invaders/invaders_splash_app 0x4050
+block 359488 94b6a159bf5edf6f4aae8e64f6626468fe2f9874a224d5d300d71ebc23b2db34 13ec8a023d41c6922d9d722f826cc8e83b3abd7f47e7b44422880e9172bcc08c
+unit 0x050 d5b014bec007f0e9c6a98994f3007299 5da7b58cde32a696ea6944823a49564a
+unit 0x060 3b382c3f2276c4db107c4225003cae00 818d47f47c4508f68daeb7c28b043520
+unit 0x070 7c4ad800d6349b89b118c8447d0b8c36 b545af2e506e1bab174e5caba00b1a43
+unit 0x080 33fac3b5d571af7789dcd08772f9b285 a25a0e04a649615b7ce2e1f180b849c4
+parity 2092327 0x0a0 fed7
+
+patch SPOT-3 old the same (code, second part)
+file /system/ml-app/com.magicleap.invaders/invaders_splash_app 0x5000
+block 359489 ddafb960a0d9b9f0d8c1ff1a0b9e6375b6fe35d47e862783d7de161f925a64ee f4a8e18dd59f74a6ef734474f326f79a4b975439a0faedd247c80b0cf327e0d6
+unit 0x000 e294d8277c76df520e86514e8f27da9c 8961f5a785d67c6801f9bfc4a133d8f8
+unit 0x010 02506991c88f53d5f56f724ccece913b 922599483f62f625f72c0b3233e59efc
+unit 0x020 8bf98a4fdc2723afa272f5e41323503e 06a53bdb915e2aeb692b2ee6f39b33b1
+unit 0x030 2328567295136d9235c4f2738f0b1530 79b1caaaa3ee022fb26df193d4bcdf71
+parity 2092329 0x000 26e7
+
+patch ROOT-1 root at every start, one start script gets full rights (code)
+file /system/lib/modules/wearable_comm2k_iostr.ko 0x470
+block 134411 9603753900d670dd97b9edc0638a6f8bbd5ab1a59726e4e140fbf7e09f92da90 a90861f44040d508b760d4bf25b51f74fe635c11ee1c60f30c1de7ad9ac6af2f
+unit 0x470 0f69b71058cf2a15dcca4944e1fb480b 11f6e80ad4508f8090707f76a7e7fdd8
+unit 0x480 9f461efcf950ca0787378e5fe2555e1a ecd1862a324d166553444eaedb3e80ac
+unit 0x490 8edf351db226f410b5fb68ab92e99210 0086e8ab160026dead8bda038b1a0f8d
+unit 0x4a0 b438d807d84fae73d1cb62c5be1ec044 b0fe8d1a620dcb1d289ec44c4ab8b5d5
+parity 2086323 0x8e0 1a47
+
+patch ROOT-3 root the same (addresses)
+file /system/lib/modules/wearable_comm2k_iostr.ko 0x2090
+block 134413 c714dfad992a85a88ca81aa1c389ab7557c14f55bd43210066f15767b1111077 22cae3e7a3a00b98fca07455a65eeb173b5bfdca3051cfa27481d965bc60072a
+unit 0x090 149b370d55146ff859517f7194defb41 a9ea2a468ab1aed70ba3590d209e95c9
+unit 0x0a0 165047855fdebd98863de103901a8862 ce6166b72ed1fcfc189542ab1ad57fdc
+unit 0x0b0 efdc7fded81e588244b804018065f637 c84e30902eb6e65649c8f4a603e5ff08
+parity 2086327 0x120 08c3
+
+patch ROOT-4 root that script waits for commands from the computer and runs them as root
+file /system/bin/init.ml.graph_pss.sh 0x3b
+block 27538 7a614b2f2df6bffcd5d0ffa010cbb33cae9facf84a5f2e2d855bbb066583d77a 045d8eefb9ea7607660b3ed16128a0e96dcf2a7efee9d447052eea49a5f28972
+unit 0x030 cba7c6a67f53dd2192f9d34f770c3735 441b8122161b4292a088deb82fc94c7f
+unit 0x040 52e5d7edced61b14aba331673ce6c25e 311fed39a796e92ef704e2cd53f26d0e
+unit 0x050 fe47ffe7815dbef25101641b04feea03 4849a9f2fc592d14c3cde855b96eeaed
+unit 0x060 be7fe295d4296961d3d220fc6f0d3a0f b171cf8767f80fa6a51c7360de65bb2d
+unit 0x070 b934d7611736b7b3091a2af2baa47703 6b7e92b98855a145daf62bafdefca99b
+unit 0x080 32d26a649fbf75fc7a18341e8a1d40df 0d2684e366784c54150b369719e2e749
+unit 0x090 eb50f7e161f13fac02b01018e5f64150 cc1ba2fb9e0171b89b4c5a5757e52852
+unit 0x0a0 a670c03ddff292820a7c76952ae80aba 746104cacf53d69192a5d5b4b3e79a08
+unit 0x0b0 fda6e32250160077ee7195671fac2e80 432de854943e59e274537c6e331ab301
+unit 0x0c0 45977d15eaf0af50a8c6781fd3404fe8 057460422013bc5b12d60284111b00f0
+unit 0x0d0 543a6a2b33f197b3fac10ad2c5784248 2bd624b6604e645b11327c3c5d24360d
+unit 0x0e0 582f671b1bb571a6d4e6c6a39e36f51a dbe7538c2764f61e7c6f6ba671ab355c
+unit 0x0f0 50b4eb5c0739753bc74d7c2aa7f93a5c 8fc20352b9bf5ec852397e95ca247e35
+unit 0x190 25f75e6522495870af1ec0b744d64957 edefa73e4f5a84f52b18aa5d4cf36feb
+unit 0x1a0 e0a4d66a18fac6b8a0c45a288974a992 9e25a19ad089ccbcbfa78db71d78bb6a
+unit 0x1b0 f25827c87b3a6cdc7e9c97f8a04b8c49 f6d060657c035cbc7d067b033e13ad94
+unit 0x1c0 259ec6b8763e374789eef998ee21b5d4 6dacf83288b160a121afc59c6d60fcd6
+parity 2086427 0x060 5134
+
+patch ROOT-2 root the call into the changed code; harmless without it, so always last
+file /system/lib/modules/wearable_comm2k_iostr.ko 0x1ec8
+block 134412 0193089c028df05ea5c7d8b10ff09131d27adafa24fc471f2b49f30496b7aa05 d0cfc8984436798e2517bfe9235c865868fee174ccfcb4c3053dc3326e8d9201
+unit 0xed0 98ded3e06fddc0a0f962edb3bc36eddb 06df16f25c78bb91b030b8fea37147b7
+parity 2086326 0xda0 4142
+
+patch LS-1 pairing TEMPORARY pairing help: a new computer is accepted without a dialog; blocks installs while on
+file /system/bin/loginstatus 0x40f0
+block 28644 5d0e4847ed7259386eb439a271d4a562d405c1d2eb2853844f4dbd082d93750f 17ac931a59c9bca13961ae2a55c7c4dfbc4438b55831a7b326cee3fd4c68400d
+unit 0x0f0 c657d9fb19efb495fadd2e9e7c650b0c ad8a4ad15c1dfdf47411ca2c5eae2141
+parity 2088639 0x1e0 -

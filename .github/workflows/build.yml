@@ -1,0 +1,87 @@
+# Builds and tests every change. A tag "v..." also prepares a GitHub pre-release with the Linux
+# download, the source of libusb, SHA256SUMS, and a signed provenance statement from GitHub. It stays
+# a draft that only the owner sees, until the owner publishes it by hand. The actions are pinned to
+# exact commits.
+name: build
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04 # an old C library, so that the result runs on newer systems too
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The tag must name the version of the program
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev
+      - run: ./build.sh release
+      # Windows is built and tested every time, but not handed out: its crash after an unlock
+      # (docs/STATUS.md) is not explained yet. Artifacts of a public repository are public, too.
+      - name: One list of sums for each system
+        run: cd dist && sha256sum -- *windows* > SHA256SUMS-windows && sha256sum -- *-linux-x86_64.tar.gz libusb1-sys-*.crate > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: phydre-unlock-linux
+          path: |
+            dist/*-linux-x86_64.tar.gz
+            dist/libusb1-sys-*.crate
+            dist/SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.event.repository.private
+        with:
+          name: phydre-unlock-windows-for-testing
+          path: dist/*windows*
+
+  # The headset's own program against an imitation chip, with a fault at every command of its storage.
+  # It takes about three hours of processor time. So: before a release, or when started by hand, which
+  # is due after every change in chip/, chip-sim/, src/job.rs, src/plan.rs or src/engine.rs.
+  sim:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libclang-dev
+      - run: ./build.sh sim
+
+  release:
+    needs: [build, sim]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: phydre-unlock-linux
+          path: dist
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: dist/*
+      - name: Prepare the pre-release as a draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "Before running, compare your download against \`SHA256SUMS\` and read \`docs/STATUS.md\` to see what is proven on real headsets."
+            echo ""
+            echo '```text'
+            cat dist/SHA256SUMS
+            echo '```'
+          } > release-notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --draft \
+            --prerelease \
+            --title "Phydre Unlock $GITHUB_REF_NAME" \
+            --notes-file release-notes.md \
+            --generate-notes

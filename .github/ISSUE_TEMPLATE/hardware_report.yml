@@ -1,0 +1,65 @@
+name: Headset test report
+description: Share how a real Magic Leap One run went (helps update docs/STATUS.md)
+labels: ["hardware-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Real-headset reports help keep `docs/STATUS.md` accurate for everyone.
+        **Do not include serial numbers, backups, or private keys.** Use **Help and recovery → Save diagnostic report…** (`phydre report`) for safe logs.
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - Windows 11
+        - Windows 10
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Phydre Unlock version
+      placeholder: "e.g. 0.7.2"
+    validations:
+      required: true
+
+  - type: input
+    id: lumin
+    attributes:
+      label: Lumin OS version and system slot (if shown)
+      placeholder: "e.g. 0.98.35 / A4C.220708.01, system A"
+
+  - type: checkboxes
+    id: steps
+    attributes:
+      label: What did you try?
+      options:
+        - label: Check the headset (read-only)
+        - label: Unlock (apps + setup)
+        - label: Unlock with root access
+        - label: Pairing (normal trust prompt)
+        - label: Temporary auto-pair mode
+        - label: Install / start / remove an app
+        - label: Backup (data and calibration)
+        - label: Backup with kernel / all partitions
+        - label: Restore
+        - label: Undo the unlock
+
+  - type: input
+    id: misses
+    attributes:
+      label: Recovery attempts and misses
+      placeholder: "e.g. got in on try 2 (1 miss), direct USB 3 port"
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Result and notes (no serial numbers)
+      description: How far the headset got before, whether the pairing prompt appeared, any surprises, and redacted `phydre report` lines if helpful.
+    validations:
+      required: true

@@ -1,0 +1,10 @@
+[build]
+target = "armv7r-none-eabi"
+
+[target.armv7r-none-eabi]
+rustflags = [
+    "-Clink-arg=-Tchip.ld",
+    "-Clink-arg=--oformat=binary",
+    # Parts of the memory allow no unaligned access.
+    "-Ctarget-feature=+strict-align",
+]
