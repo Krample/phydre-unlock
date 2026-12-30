@@ -1,6 +1,6 @@
 # Phydre Unlock
 
-![Version](https://img.shields.io/badge/version-0.7.2-blue)
+![Version](https://img.shields.io/badge/version-0.8.0-blue)
 ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 ![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20x86__64-lightgrey)
 ![Target](https://img.shields.io/badge/Lumin%20OS-0.98.35-orange)
@@ -17,9 +17,9 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 > **Read before using.** Phydre Unlock modifies the headset's system partition through its Tegra X2 recovery mode, and Magic Leap no longer repairs these headsets.
 > - The underlying patches have run on **6 real headsets** (app patches on 6, OOBE setup bypass on 2 factory-new units, root shell on 2).
 > - **Phydre Unlock itself has unlocked 1 real headset so far**, four times: from Linux when it was factory-new and twice after an undo, and once from Windows 11, also after an undo.
-> - **`0.7.2` has run on that one headset, from Linux only:** the gentler undo, a new unlock with root, and saving apps and installing the saved files again. `undo --as-shipped` of this version and a headset on system B ran only on the computer.
+> - **`0.8.0` is the first public version.** It does to the headset what `0.7.2` did, which ran on that one headset from Linux only: the gentler undo, a new unlock with root, and saving apps and installing the saved files again. `undo --as-shipped` and a headset on system B ran only on the computer. The release notes say what `0.8.0` itself did on a headset.
 > - **After an undo the headset deletes the script apps that Phydre signed, and their data.** Make a backup first.
-> - **Windows is less tested than Linux.** Undo and restore have never run from Windows on a real headset, only one app install has (Desk Timer over itself; nobody checked whether it opened), and Windows crashed once while restarting after an unlock; the cause is not known yet.
+> - **Windows is less tested than Linux.** Undo and restore have never run from Windows on a real headset, only one app install has (Desk Timer over itself; nobody checked whether it opened), and Windows hung and crashed once while restarting after an unlock. The headset was fine; the cause is not known yet. Save your open work before you begin.
 > - See [docs/STATUS.md](docs/STATUS.md) for the exact testing record and [docs/SAFETY.md](docs/SAFETY.md) before starting. Use only on a headset you own and can afford to lose.
 
 ---
@@ -27,7 +27,7 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 ## Support & Progress
 
 > [!NOTE]
-> **Compatibility & Verification Matrix (`v0.7.2`)** · Detailed hardware log in [docs/STATUS.md](docs/STATUS.md). "Proven" means that it worked on a real headset, with this version or an earlier one.
+> **Compatibility & Verification Matrix (`v0.8.0`)** · Detailed hardware log in [docs/STATUS.md](docs/STATUS.md). "Proven" means that it worked on a real headset, with this version or an earlier one.
 >
 > #### Lumin OS Firmware Support
 > | Lumin OS Version | Unlock & Apps | Root & Backup | Status |
@@ -85,14 +85,14 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 
 Grab the latest release from the **Releases** page (no installer needed), and verify the SHA-256 checksum against `SHA256SUMS`:
 
-> The first public releases are for **Linux only**. The Windows programs exist and are tested, but they stay back until the Windows crash named above is understood. The two Windows lines below are for testers who got them from us.
+> **Linux is the better tested choice.** Windows works too, with the limits named above: one Windows 11 computer, one unlock, and one crash of Windows that is not explained. Windows 10 was never tried with a real headset.
 
-- **Windows (GUI):** Download `phydre-unlock-<version>-windows-x86_64.exe` and run it. If SmartScreen warns about an unknown publisher, verify its SHA-256 against `SHA256SUMS`, then click **More info > Run anyway**.
-- **Windows (CLI):** Download `phydre-<version>-windows-x86_64-command-line.zip`, extract it, and run `phydre.exe` from PowerShell. (The GUI executable does not block a terminal.)
 - **Linux (GUI & CLI):** Extract `phydre-unlock-<version>-linux-x86_64.tar.gz` and run `./phydre`. To add it to your `PATH`:
   ```bash
   install -Dm755 phydre ~/.local/bin/phydre
   ```
+- **Windows (GUI):** Download `phydre-unlock-<version>-windows-x86_64.exe` and run it. If SmartScreen warns about an unknown publisher, verify its SHA-256 against `SHA256SUMS`, then click **More info > Run anyway**.
+- **Windows (CLI):** Download `phydre-<version>-windows-x86_64-command-line.zip`, extract it, and run `phydre.exe` from PowerShell. (The GUI executable does not block a terminal.)
 
 ### 2. Set Up Your Headset
 

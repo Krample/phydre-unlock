@@ -13,7 +13,7 @@ use crate::{
     words, worker, Res,
 };
 use ml1_mpk::{check::{self, App, Level}, manifest::full_name, roots, sign, x509};
-use std::{fs::File, io::{IsTerminal, Write}, path::Path, time::{Duration, Instant}};
+use std::{fs::File, io::{BufRead, BufReader, IsTerminal, Read, Write}, path::Path, sync::{mpsc::{self, RecvTimeoutError}, Mutex}, time::{Duration, Instant}};
 
 pub const HELP: &str = "phydre: a Magic Leap One without Magic Leap's servers (Phydre Unlock)
 
@@ -91,15 +91,85 @@ struct Terminal {
     offered: u8,
 }
 
-pub fn ask(q: &str) -> Res<String> {
-    print!("{q}");
-    std::io::stdout().flush().map_err(|e| e.to_string())?;
-    let mut s = String::new();
-    match std::io::stdin().read_line(&mut s) {
-        Ok(0) => Err("no answer. This question is for a person at the keyboard: run the same command in a terminal".into()),
-        Ok(_) => Ok(s.trim().to_string()),
-        Err(e) => Err(e.to_string()),
+/// Lines from the keyboard. One is read only after a question, by a thread of its own, so that a
+/// question can end while nobody has answered it.
+struct Keys {
+    next: mpsc::Sender<()>,
+    lines: mpsc::Receiver<Res<String>>,
+    /// Somebody types, so a line that is there at once was typed before the question. A script
+    /// that sends all its answers beforehand means them in their order.
+    person: bool,
+    /// A question ended without an answer. Its line may still come.
+    owed: bool,
+}
+
+impl Keys {
+    fn new(from: impl Read + Send + 'static, person: bool) -> Keys {
+        let ((next, wanted), (to, lines)) = (mpsc::channel(), mpsc::channel());
+        std::thread::spawn(move || {
+            let mut from = BufReader::new(from);
+            while wanted.recv().is_ok() {
+                let mut s = String::new();
+                let line = match from.read_line(&mut s) {
+                    Ok(0) => Err("no answer. This question is for a person at the keyboard: run the same command in a terminal".into()),
+                    Ok(_) => Ok(s.trim().to_string()),
+                    Err(e) => Err(e.to_string()),
+                };
+                if to.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        Keys { next, lines, person, owed: false }
     }
+
+    /// `None`: `over` said that the question has settled itself.
+    fn ask(&mut self, q: &str, over: &mut dyn FnMut() -> bool) -> Res<Option<String>> {
+        const GONE: &str = "the keyboard cannot be read any more";
+        // What was typed for the question before is no answer to this one, a "yes" least of all.
+        if self.owed {
+            if self.lines.try_recv().is_err() {
+                say("\nPress Enter once, for the question from before: ")?;
+                self.lines.recv().map_err(|_| GONE)??;
+            }
+            self.owed = false;
+        }
+        self.next.send(()).map_err(|_| GONE)?;
+        while self.person {
+            match self.lines.recv_timeout(Duration::from_millis(200)) {
+                Ok(early) => early?,
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => return Err(GONE.into()),
+            };
+            self.next.send(()).map_err(|_| GONE)?;
+        }
+        say(q)?;
+        loop {
+            match self.lines.recv_timeout(Duration::from_millis(500)) {
+                Ok(line) => return line.map(Some),
+                Err(RecvTimeoutError::Disconnected) => return Err(GONE.into()),
+                Err(RecvTimeoutError::Timeout) if over() => {
+                    self.owed = true;
+                    return Ok(None);
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        }
+    }
+}
+
+fn say(q: &str) -> Res<()> {
+    print!("{q}");
+    std::io::stdout().flush().map_err(|e| e.to_string())
+}
+
+fn ask_until(q: &str, over: &mut dyn FnMut() -> bool) -> Res<Option<String>> {
+    static KEYS: Mutex<Option<Keys>> = Mutex::new(None);
+    KEYS.lock().map_err(|e| e.to_string())?.get_or_insert_with(|| Keys::new(std::io::stdin(), std::io::stdin().is_terminal())).ask(q, over)
+}
+
+pub fn ask(q: &str) -> Res<String> {
+    ask_until(q, &mut || false).map(Option::unwrap_or_default)
 }
 
 impl Ui for Terminal {
@@ -151,7 +221,16 @@ impl Ui for Terminal {
             return false;
         }
         self.offered = LOOKS;
-        ask(&format!("\n{}\nType yes to do that, or press Enter and use the buttons: ", words::FROM_HERE)).is_ok_and(|a| a.eq_ignore_ascii_case("yes"))
+        let q = format!("\n{}\nType yes to do that, or press Enter and use the buttons: ", words::FROM_HERE);
+        match ask_until(&q, &mut usb::waits) {
+            Ok(Some(a)) => a.eq_ignore_ascii_case("yes"),
+            // Somebody took the buttons without an answer.
+            Ok(None) => {
+                println!("\nThe headset is there already, so this needs no answer.");
+                false
+            }
+            Err(_) => false,
+        }
     }
     fn agree(&mut self, p: &Plan) -> bool {
         println!("\n{}\n{}", p.text(), words::plan(p, &self.goal));
@@ -658,6 +737,63 @@ fn work(args: &[String], me: &Me) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A keyboard: every text is what one press of Enter sends.
+    struct Typed(mpsc::Receiver<&'static str>);
+    impl Read for Typed {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            let t = self.0.recv().unwrap_or("");
+            b[..t.len()].copy_from_slice(t.as_bytes());
+            Ok(t.len())
+        }
+    }
+
+    #[test]
+    fn a_question_that_settled_itself_takes_no_later_answer() {
+        let (person, typed) = mpsc::channel();
+        let mut k = Keys::new(Typed(typed), false);
+        let yes = || Ok(Some("yes".to_string()));
+        person.send("yes\n").unwrap();
+        assert_eq!(k.ask("", &mut || true), yes(), "an answer in time counts");
+
+        // The headset shows up. The late yes is there before the next question, or comes after it.
+        assert_eq!(k.ask("", &mut || true), Ok(None));
+        person.send("yes\n").unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        person.send("no\n").unwrap();
+        assert_eq!(k.ask("", &mut || false), Ok(Some("no".into())));
+
+        assert_eq!(k.ask("", &mut || true), Ok(None));
+        let late = person.clone();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            late.send("yes\n").unwrap();
+            std::thread::sleep(Duration::from_millis(200));
+            late.send("\n").unwrap();
+        });
+        assert_eq!(k.ask("", &mut || false), Ok(Some(String::new())), "that yes was for the question before");
+        t.join().unwrap();
+
+        // Two in a row still take one line each.
+        person.send("yes\n").unwrap();
+        person.send("no\n").unwrap();
+        assert_eq!((k.ask("", &mut || false), k.ask("", &mut || false)), (yes(), Ok(Some("no".into()))));
+
+        // Typed or pasted before the question was there: no answer to it, however many lines.
+        k.person = true;
+        for early in ["\n", "yes\n", "yes\n"] {
+            person.send(early).unwrap();
+        }
+        let late = person.clone();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(700));
+            late.send("no\n").unwrap();
+        });
+        assert_eq!(k.ask("", &mut || false), Ok(Some("no".into())));
+        t.join().unwrap();
+        drop(person);
+        assert!(k.ask("", &mut || false).unwrap_err().contains("for a person at the keyboard"));
+    }
 
     #[test]
     fn a_root_command_tells_how_it_ended() {

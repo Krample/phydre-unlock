@@ -334,6 +334,13 @@ fn keep_places(n: usize) {
     }
 }
 
+/// A headset is in fastboot or in recovery mode, whoever sent it there.
+pub fn waits() -> bool {
+    // Without a driver only Windows' own list has it.
+    devices().is_ok_and(|all| all.iter().any(|d| d.0 != Mode::Lumin))
+        || driver::entries().is_some_and(|all| all.iter().any(|e| e.here && e.mode != Mode::Lumin))
+}
+
 /// Fastboot's one command that we use. The headset then restarts into recovery mode.
 fn enter_recovery() -> Res<()> {
     let all: Vec<_> = devices()?.into_iter().filter(|d| d.0 == Mode::Fastboot).collect();

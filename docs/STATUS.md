@@ -1,6 +1,6 @@
 # What is proven, and what is not
 
-State: 30 December 2026, version 0.7.2. It has undone and unlocked one real headset, ours, from Linux. Before that, 0.7.0 and 0.7.1 did the same, one unlock from Windows 11.
+State: 30 December 2026, version 0.8.0, the first public one. It does to a headset what 0.7.2 did. What 0.8.0 itself did on a headset stands in the notes of its release, because this page is part of the download. 0.7.2 has undone and unlocked one real headset, ours, from Linux. Before that, 0.7.0 and 0.7.1 did the same, one unlock from Windows 11.
 
 ## On real headsets
 
@@ -49,8 +49,11 @@ The changed blocks for apps that were read had the same place and content on eve
 
 ## On the computer only
 
+- **New in 0.8.0.**
+  - On the command line, the question whether Phydre may send the headset into recovery mode ends by itself when somebody takes the buttons instead. Before, everything waited until Enter was pressed; that was seen on a real headset. What was typed before a question never counts as its answer. Tried with an imitation keyboard, not on a headset.
+  - The downloads are for Linux and for Windows, and GitHub's own computers build them. The program for the headset's chip is the same as in 0.7.2, byte for byte.
 - **New in 0.7.2.** What ran on a real headset stands in the table above; this is what was tried on the computer:
-  - *Undo keeps changed blocks allowed.* It takes back every change of ours but leaves the byte at "write to the log". The same undo ends an endless restart when nothing of ours is left. `--as-shipped` does what `undo` did up to 0.7.1; that is the one which ran on a real headset. The jobs are made of the same parts as before, and tests go from every state to every goal, also broken off at any point.
+  - *Undo keeps changed blocks allowed.* It takes back every change of ours but leaves the byte at "write to the log". The same undo ends an endless restart when nothing of ours is left. Taking back our changes this way has run on a real headset since, see above; ending an endless restart has not. `--as-shipped` does what `undo` did up to 0.7.1, which ran on a real headset; in this new form it has not. The jobs are made of the same parts as before, and tests go from every state to every goal, also broken off at any point.
   - *If both systems match the last start, the program stops* instead of taking A. For a headset that starts from B it says before the change that you would be the first.
   - *Store apps no longer need the kernel's list of certificates.* The check looks whether the programs name one of Magic Leap's own certificates as their signer, by name and number. With the files of real apps from a backup: a store app (Angry Birds FPS) passes, and an app of another developer without its certificate (ASDemo) does not, although Magic Leap issued that developer's certificate.
   - *"Installed" and "started" are looked at.* After an install the app must be in the headset's list, and a new line in its log about an unanswered question counts as a failure. After a start the app must still run some seconds later. On a real headset only the good case was seen; the reaction to an unanswered question and to an app that ends at once were not.
@@ -92,7 +95,7 @@ The changed blocks for apps that were read had the same place and content on eve
 
 ## Not tried at all
 
-- **On Windows with a real headset:** undo, a restore, installing a new app (only Desk Timer was installed, over itself, on 30 December; nobody checked whether it opened), the pairing help, Windows 10, and the first driver for recovery mode with 0.6.0 or newer. The crash of Windows after the unlock (0x9F) is not explained. With an imitation all but Windows 10 worked, see above.
+- **On Windows with a real headset:** the first setup of a new headset, undo, a restore, installing a new app (only Desk Timer was installed, over itself, on 30 December; nobody checked whether it opened), saving an app, a backup of partitions, `check-system`, recovery mode without the buttons, the pairing help, 0.7.2 and 0.8.0, Windows 10, and the first driver for recovery mode with 0.6.0 or newer. The crash of Windows after the unlock (0x9F) is not explained. With an imitation on Windows 11 most of this worked in earlier versions, see above; saving an app and Windows 10 were not tried there either.
 - **New in 0.6.1, only on the computer:** a connection that ends in nonsense counts as a pulled cable. For a restart this is proven on a real Windows computer, see above. That pairing then waits for the headset to come back worked on Windows 11 in a virtual machine with an imitation headset; on the real one the yes came too late to show it. For a backup only the reading of such packets was tested, not a whole backup.
 - **From 0.5.0, only on imitations, or not certain:** pairing during the first setup, before the unlock; keeping the headset awake during a backup, which works in the virtual machine.
 
@@ -101,7 +104,7 @@ The changed blocks for apps that were read had the same place and content on eve
 - **New in 0.5.4, only on imitations:** AI agents other than Claude Code; the sign for AI agents in the window. A second command during a restore.
 - The offer of a backup at the end of a real setup.
 - A restore of many files, or of everything after a reset, on any headset. Only single files were ever put back on a real one.
-- `undo` on a second real headset, or from Windows; `undo --as-shipped` of 0.7.2 on any. On copies of the whole saved system partition of both our headsets, one unlocked by this program and one by older tools, the undo leaves every one of its 2,064,436 signed blocks and all correction data exactly as Magic Leap signed them; a separate program checked that against their signature. One store app and one native app stayed after an undo; others were not tried.
+- `undo` on a second real headset, or from Windows; `undo --as-shipped` since 0.7.2 on any. On copies of the whole saved system partition of both our headsets, one unlocked by this program and one by older tools, the undo leaves every one of its 2,064,436 signed blocks and all correction data exactly as Magic Leap signed them; a separate program checked that against their signature. One store app and one native app stayed after an undo; others were not tried.
 - A factory reset after the unlock. **Do not do it**: we do not know whether the root shell comes back.
 - 0.98.35 on system B (ours used A), other releases, and developer models.
 - The business edition (build A4D.220708.01, also called 0.98.35). We have its update file, but it does not open with the keys of the Creator Edition, so nobody has compared its system. The program stops there and changes nothing; with untested releases allowed, too, unless every block is one that it knows.

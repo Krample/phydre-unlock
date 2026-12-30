@@ -161,7 +161,7 @@ release() {
     cp $portable README.md AGENTS.md LICENSE data/70-magic-leap-one.rules "$d"
     cp -r docs "$d"
     # The same content gives the same file.
-    tar -C dist --sort=name --owner=0 --group=0 --numeric-owner --mtime=2026-01-01 -c "$name" | gzip -9n > "dist/$name-linux-x86_64.tar.gz"
+    tar -C dist --sort=name --owner=0 --group=0 --numeric-owner --mode=u+rwX,go+rX,go-w --mtime=2026-01-01 -c "$name" | gzip -9n > "dist/$name-linux-x86_64.tar.gz"
     cp target/$WINDOWS/phydre-unlock.exe "dist/$name-windows-x86_64.exe"
     rm "$d/phydre" "$d/70-magic-leap-one.rules"
     cp target/$WINDOWS/phydre.exe "$d"

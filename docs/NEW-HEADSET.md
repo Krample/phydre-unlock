@@ -7,7 +7,7 @@ For a Magic Leap One with Lumin OS 0.98.35 that is new, was reset, or stops at t
 ## Before
 
 - The headset, charged at least half.
-- A computer with Windows 10 or 11, or Linux.
+- A computer with Linux, which is better tested, or Windows 10 or 11. Windows 10 was never tried with a real headset, and Windows 11 crashed once at a restart after an unlock: save your open work before you begin.
 - A USB-C cable that also carries data. Many only charge. No USB hub.
 - **Do not give the headset your Wi-Fi**, now or later.
 - **Count on the two buttons more than once.** The unlock takes them once for each try. After it the headset has to trust your computer. Many new headsets never show that question; then **auto-pair mode** helps, and it takes the buttons twice more: once to turn it on, once to turn it off. The reason: a hidden setting for developers is off on such a headset, and nothing can switch it on before a computer is trusted.
@@ -67,7 +67,7 @@ phydre first-app
 | The changes for apps | Six headsets, one of them with this program |
 | Past the setup screen | Two headsets, both factory-new, one of them with this program |
 | The root shell | Two headsets |
-| Version 0.7.2 | One headset that was set up already, from Linux: undo, unlock with root, saving and installing apps |
+| Version 0.7.2, whose way to the headset 0.8.0 keeps | One headset that was set up already, from Linux: undo, unlock with root, saving and installing apps |
 | The two buttons only once: the headset goes back into recovery mode by itself | Ours, three times: it read and changed over one connection. That it also goes back into recovery mode by itself was seen on another owner's headset, with other programs |
 | It starts by itself after the change | Ours, after the unlock. The computer found it on the cable only after the cable was plugged in again |
 | This program, the whole way on this page | One headset, from Linux. From Windows 11 the unlock with root on the same headset, after an undo; the first pages of a new headset only on the computer |
