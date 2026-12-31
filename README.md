@@ -49,14 +49,14 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 > | :--- | :--- | :---: | :--- |
 > | **Linux (`x86_64`)** | GUI + CLI (single binary) | ✅ Proven | Full unlock, undo, pairing, apps, root shell, backups, and single-file restore verified on real hardware. Direct USB port required. |
 > | **Windows 11 (`x86_64`)** | GUI `.exe` + CLI `.zip` | 🟡 Partial | Unlock with root, undo, pairing, installing a script app, saving one (the file was checked, not installed), root shell, backup of data and calibration, system check, and restart ran on real hardware, on one PC. The first setup of a new headset, restore, auto-pair, native or store apps, and a backup of partitions never did. Windows crashed once while restarting after an unlock (cause only partly known). |
-> | **Windows 10 (`x86_64`)** | GUI `.exe` + CLI `.zip` | ⬜ Untested | Uses the same WinUSB path as Windows 11, but has not been tested on real hardware yet. |
+> | **Windows 10 (`x86_64`)** | GUI `.exe` + CLI `.zip` | 🟡 Partial | One user's computer (21H2), with `0.8.2`, from their report: the unlock with root on two headsets, pairing, auto-pair mode, root shell on at least one of them, and saving apps. Undo and restore were never tried there, and no backup was made: the headset was too full. |
 > | **macOS / ARM64 / VMs / USB Hubs** | None | ❌ Not supported | No macOS or ARM64 builds. Virtual machines and USB hubs have not been tried with a real headset; recovery mode depends on exact USB behavior, so do not count on them. |
 >
 > #### Feature Progress
 > | Feature | Status | Details |
 > | :--- | :---: | :--- |
 > | **Offline setup & OOBE bypass** | ✅ Proven (Linux) / 🧪 Simulated (Win 11) | Bypasses the dead Wi-Fi / Magic Leap ID setup wall. |
-> | **Unlock with root** | ✅ Proven (Linux & Win 11) | One real headset, six times: four from Linux, two from one Windows 11 computer. |
+> | **Unlock with root** | ✅ Proven (Linux & Win 11) / 🟡 Partial (Win 10) | One real headset of ours, six times: four from Linux, two from one Windows 11 computer. Two headsets of a user, once each, from Windows 10. |
 > | **App sideloading (`.mpk`)** | ✅ Proven (Linux) / 🟡 Partial (Win 11) | Checks packages, auto-signs script apps, preserves native app signatures. From Windows two script apps were installed on a real headset, one of them only over itself; no native or store app was tried there. |
 > | **Root shell** | ✅ Proven (Linux & Win 11) | Optional; enables backups, restores, and developer commands. |
 > | **Backup (data, calibration)** | ✅ Proven (Linux & Win 11) | Backs up `/data` and the `/persist` calibration. |
@@ -85,7 +85,7 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 
 Grab the latest release from the **Releases** page (no installer needed), and verify the SHA-256 checksum against `SHA256SUMS`:
 
-> **Linux is the better tested choice.** Windows works too, with the limits named above: one Windows 11 computer, two unlocks, one undo, and one crash of Windows that is only partly explained. Windows 10 was never tried with a real headset.
+> **Linux is the better tested choice.** Windows works too, with the limits named above: one Windows 11 computer with two unlocks, one undo, and one crash of Windows that is only partly explained, and one Windows 10 computer of a user with two unlocks.
 
 - **Linux (GUI & CLI):** Extract `phydre-unlock-<version>-linux-x86_64.tar.gz` and run `./phydre`. To add it to your `PATH`:
   ```bash

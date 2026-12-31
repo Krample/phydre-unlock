@@ -1632,11 +1632,13 @@ fn round2_hold_timer_and_live_output_console() {
     // Optional 15-second hold timer counts down and cues release.
     // First it leaves time to put the mouse down (issue #2).
     b.click("Start 15s hold timer");
-    b.wait("Start holding both buttons in 5…");
+    b.wait("Start holding both buttons in 3…");
     b.picture();
+    // Not while the words change: that moves the button away from the click.
+    b.wait("Keep holding…");
     b.click("Reset");
     b.click("Start 15s hold timer");
-    b.pause(3.5);
+    b.pause(1.5);
     b.wait("Start holding both buttons in");
     assert!(b.h.query_by_label_contains("Keep holding…").is_none());
     b.pause(1.6);

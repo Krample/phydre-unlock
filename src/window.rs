@@ -781,7 +781,7 @@ impl Window {
                             if ui.button("Start 15s hold timer").clicked() {
                                 self.hold_timer = Some(now + LEAD);
                             }
-                            ui.weak("Optional: 5 seconds to get ready first");
+                            ui.weak("Optional: 3 seconds to get ready first");
                         }
                         Some(started) => {
                             let elapsed = now - started;
@@ -2204,7 +2204,7 @@ const CONFIRM_DELAY: f64 = 0.8;
 const NAV_GUARD: f64 = 0.45;
 
 /// Seconds between the click on the timer and "now": both hands are needed for the buttons.
-const LEAD: f64 = 5.0;
+const LEAD: f64 = 3.0;
 
 fn needs_root(e: &str) -> bool {
     e.contains("root access") || e.contains("root shell") || e.contains("root channel")

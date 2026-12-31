@@ -7,7 +7,7 @@ For a Magic Leap One with Lumin OS 0.98.35 that is new, was reset, or stops at t
 ## Before
 
 - The headset, charged at least half.
-- A computer with Linux, which is better tested, or Windows 10 or 11. From Windows, the first setup of a new headset and auto-pair mode were never tried with a real one, and Windows 10 not at all. Windows 11 crashed once at a restart after an unlock with an earlier version; the cause is only partly known. Save your open work before you begin.
+- A computer with Linux, which is better tested, or Windows 10 or 11. From Windows, one user set up two headsets, with auto-pair mode on one of them, on Windows 10; on Windows 11 neither was tried with a real one. Windows 11 crashed once at a restart after an unlock with an earlier version; the cause is only partly known. Save your open work before you begin.
 - A USB-C cable that also carries data. Many only charge. No USB hub.
 - **Do not give the headset your Wi-Fi**, now or later.
 - **Count on the two buttons more than once.** The unlock takes them once for each try. After it the headset has to trust your computer. Many new headsets never show that question; then **auto-pair mode** helps, and it takes the buttons twice more: once to turn it on, once to turn it off. The reason: a hidden setting for developers is off on such a headset, and nothing can switch it on before a computer is trusted.
@@ -70,4 +70,4 @@ phydre first-app
 | Version 0.8.0. 0.8.3 does the same to a 0.98.35 headset, but has changed none yet | One headset that was set up already, from Linux and from Windows 11: undo, unlock with root, saving and installing a script app |
 | The two buttons only once: the headset goes back into recovery mode by itself | Our second headset, at each unlock and undo since: it read and changed over one connection. That it also goes back into recovery mode by itself was seen on another owner's headset, with other programs |
 | It starts by itself after the change | Ours, after the unlock. The computer found it on the cable only after the cable was plugged in again |
-| This program, the whole way on this page | One headset, from Linux. From Windows 11 the unlock with root on the same headset, twice, each time after an undo; A user did the setup of two headsets, and auto-pair mode on one, from Windows 10 |
+| This program, the whole way on this page | One headset, from Linux. From Windows 11 the unlock with root on the same headset, twice, each time after an undo. A user did the setup of two headsets, and auto-pair mode on one, from Windows 10 |
