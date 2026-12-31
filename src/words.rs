@@ -56,7 +56,7 @@ pub const BACKUP: &str = "•  Restores deleted or damaged files: settings, app 
 pub const NO_DRIVER: &str = "The headset is in recovery mode, but Windows does not have a driver assigned yet. Nothing was tried, so this does not count as a missed attempt.";
 
 /// The offer to do it without the buttons.
-pub const FROM_HERE: &str = "This headset trusts this computer, so Phydre can send it into recovery mode over the cable, without the buttons. Its display goes dark and stays dark until Phydre is done. On one real headset recovery mode came this way every time, but Phydre then got in only one time in three. After a miss you need the two buttons, as usual.";
+pub const FROM_HERE: &str = "This headset trusts this computer, so Phydre can send it into recovery mode over the cable, without the buttons. Its display goes dark and stays dark until Phydre is done. On one real headset recovery mode came this way every time, but Phydre then got in only one time in five. After a miss you need the two buttons, as usual.";
 pub const LUMIN_STAYS: &str = "Nothing was tried, so this does not count as a missed attempt.";
 
 /// Also inside the program, because the one for Windows is a single file.

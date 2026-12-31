@@ -5,7 +5,7 @@ Magic Leap has shut down the servers that a Magic Leap One needs for its first-t
 Phydre Unlock gets past those walls offline from a single Linux or Windows PC over a USB-C cable, without encryption keys, a firmware dump, a developer account, or a second headset. It builds on prior community work by **EliseZeroTwo** (`tx2hax`) and **Microreal** (`ml1-sideloading-javascripts-mpk`).
 
 > [!NOTE]
-> This page explains the design. Phydre has completed the full unlock on one real headset, four times, the last time with version `0.7.2`, whose way to the headset `0.8.0` keeps. Read [STATUS.md](STATUS.md) for what is proven on hardware versus simulated, and [SAFETY.md](SAFETY.md) for what can go wrong, before trying anything.
+> This page explains the design. Phydre has completed the full unlock on one real headset, six times, the last two times with version `0.8.0`, once from Linux and once from Windows 11. `0.8.1` changes how a missed try corrects the count of USB questions; it had not run on a headset when this page was written. Read [STATUS.md](STATUS.md) for what is proven on hardware versus simulated, and [SAFETY.md](SAFETY.md) for what can go wrong, before trying anything.
 
 ## Contents
 
@@ -66,7 +66,7 @@ The Magic Leap One Lightpack runs on an **NVIDIA Tegra X2 (T186)** SoC. Like oth
 Phydre reaches recovery mode in two ways (`src/usb.rs`):
 
 - **From Fastboot (`2c55:b100`):** Once you put the Lightpack into fastboot with Volume Down + Power, Phydre sends the single fastboot command `reboot-forced-recovery`.
-- **From a running, trusted headset (`2c55:a100`):** If Lumin is already running and trusts this computer, Phydre can offer to reboot it straight into recovery mode over MLDB via `reboot:forced-recovery`, skipping the buttons. Phydre checks battery level first and refuses below 20%. On a real headset this has entered recovery mode 3 of 3 times so far, though the `rcmhax` step missed on two of those tries and succeeded on a read-only check on the third (see [STATUS.md](STATUS.md)).
+- **From a running, trusted headset (`2c55:a100`):** If Lumin is already running and trusts this computer, Phydre can offer to reboot it straight into recovery mode over MLDB via `reboot:forced-recovery`, skipping the buttons. Phydre checks battery level first and refuses below 20%. On a real headset this has entered recovery mode 5 of 5 times so far, though the `rcmhax` step missed on four of those tries and succeeded only once, on a read-only check (see [STATUS.md](STATUS.md)).
 
 ### How `rcmhax` Runs Our Code
 
@@ -98,7 +98,11 @@ A control read uses 2 ring slots, while a no-data control write uses 1 slot. Wit
 
 Individual Windows machines and driver transitions can still shift the count. Using a simulated chip in a Windows 11 VM, Phydre measured two extra cases (`Greeting` in `src/usb.rs`): the first time Windows ever sees `0955:7818` adds 2 slots, and a slow driver attach (11.5 seconds or longer) lets Windows suspend and re-greet the port, adding 5 slots. Even after that, real hardware can differ: on the one real Windows 11 PC tested so far, 24 was off and 28 worked.
 
-When a try fails during the early ring-alignment phase, Phydre looks at *which* question or request failed. Using a lookup table verified against an emulator running the actual BootROM USB code, it adjusts the count for the next attempt (including half-question shifts using a single no-data control write). Some failure points give the exact offset immediately, while others take a best guess refined on the next miss; in the emulator model, every starting offset converges within at most three misses. (Ordinary late-stage timing misses teach nothing about the count.) On Windows, the learned slot count is saved in `%APPDATA%\phydre\way-in` so later runs start with the right number.
+When a try fails during the early ring-alignment phase, Phydre looks at *which* question or request failed. Using a lookup table verified against an emulator running the actual BootROM USB code, it adjusts the count for the next attempt (including half-question shifts using a single no-data control write). Some failure points give the exact offset immediately, while others take a best guess refined on the next miss; in the emulator model, every starting offset converges within at most three misses. Ordinary late-stage timing misses teach nothing about the count: with the right count, request 13 is the one that kills the control endpoint.
+
+The emulator is wrong about one case. One slot too few, it predicts, kills the endpoint at the call before the requests; the real chip died at request 14, twice, on 30 December 2026. Up to `0.8.0` Phydre took that for an ordinary miss and never moved on. Since `0.8.1`, only request 13 stands for the right count: request 12 means one slot less, request 14 one more, and request 15 two more (12 and 15 were never seen; they are the same rule carried on).
+
+On Windows, the learned slot count is saved in `%APPDATA%\phydre\way-in` so later runs start with the right number. A headset that came over the cable instead of by the buttons has its own count, `way-in-cable`: on a real Windows computer such a try missed as if its count were another one, and up to `0.8.0` that spoiled the next tries by the buttons.
 
 ---
 
@@ -207,7 +211,7 @@ Because FEC masks a changed code block until its parity bytes are inverted, the 
 - **Applying patches:** Phydre sets `MDA` to mode `1` first, then works through the selected patch groups (`base`, `setup`, `native`, and if root is requested, `export` and `root`). Within each group, it writes the code blocks first and that group's FEC parity bytes second, which is what switches the group on. In the `root` group, `ROOT-2` (the branch instruction calling into the patched module code) is the last code block written before the root group's parity bytes.
 - **Undoing patches:** Phydre works through the groups in reverse. Within each group, it restores the **FEC parity bytes first** (beginning with `ROOT-2`'s parity in the `root` group, so FEC immediately switches the patch off), then restores the code blocks in reverse order. Original per-headset parity bytes are saved in `check-bytes-<slot>.txt`, which matters for patches like `LS-1` whose stock parity varies across units because a per-device block shares the same Reed-Solomon round.
 
-**Why plain `phydre undo` leaves `MDA` in mode `1`:** If another tool left an unknown change on `/system`, flipping `MDA` back to enforcing mode (`2`) traps the headset in an endless boot loop. Since `0.7.2` (run once on a real headset; see [STATUS.md](STATUS.md)), a plain `phydre undo` restores every block Phydre knows about while keeping `MDA` at `1`, which also recovers a headset stuck in a boot loop from a third-party edit. Use `phydre undo --as-shipped` to restore `MDA` to `2` only after [`phydre check-system`](#whole-system-integrity-check) confirms nothing else on `/system` was changed.
+**Why plain `phydre undo` leaves `MDA` in mode `1`:** If another tool left an unknown change on `/system`, flipping `MDA` back to enforcing mode (`2`) traps the headset in an endless boot loop. Since `0.7.2` (run three times on one real headset; see [STATUS.md](STATUS.md)), a plain `phydre undo` restores every block Phydre knows about while keeping `MDA` at `1`, which should also recover a headset stuck in a boot loop from a third-party edit (tried on the computer only). Use `phydre undo --as-shipped` to restore `MDA` to `2` only after [`phydre check-system`](#whole-system-integrity-check) confirms nothing else on `/system` was changed.
 
 > [!NOTE]
 > Even after a plain `undo`, Magic Leap's restored package manager re-checks app signatures at the next boot and deletes self-signed script apps (such as Desk Timer) along with their saved data. In testing on one real headset, one store app and one previously trusted native app survived and still opened; other apps have not been tested. Back up first.
@@ -353,7 +357,7 @@ Because the GUI, CLI, and AI agents can all invoke `phydre`, every live headset 
 
 Phydre uses two default locations (`src/files.rs`), falling back to the legacy `ml1-unlock` folder name from before `0.5.2` only when that older folder exists and the corresponding `phydre` folder does not:
 
-- **Config** (`~/.config/phydre/` on Linux, `%APPDATA%\phydre\` on Windows, override with `PHYDRE_CONFIG`): `host-key.pem` (MLDB pairing key), `app-signing.pem` (MagicScript signing key), optional extracted kernel roots, and on Windows the learned `way-in` slot count.
+- **Config** (`~/.config/phydre/` on Linux, `%APPDATA%\phydre\` on Windows, override with `PHYDRE_CONFIG`): `host-key.pem` (MLDB pairing key), `app-signing.pem` (MagicScript signing key), optional extracted kernel roots, and on Windows the learned slot counts, `way-in` and `way-in-cable`.
 - **Per-headset records** (`~/.local/share/phydre/<serial>/` on Linux, `%LOCALAPPDATA%\phydre\<serial>\` on Windows, override with `PHYDRE_RECORDS`):
   - `journal.txt` — timestamped log of every recovery read, plan approval, miss, and write
   - `001-read.bin`, `002-change.bin`, … — raw `UFEB` captures (including untouched original blocks)

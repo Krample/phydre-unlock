@@ -143,7 +143,8 @@ pub struct Usb {
     /// The next session starts at a running headset, see `leave_lumin`.
     from_lumin: bool,
     /// How far the way in has to move on here, if a miss showed that it is not the usual count.
-    places: Option<usize>,
+    /// From a running headset it can be another one than with the buttons, so each has its own.
+    places: [Option<usize>; 2],
     /// How many the last way in took, if it opened.
     asked: Option<usize>,
     /// Since when Windows shows the headset without a driver.
@@ -318,18 +319,25 @@ impl Greeting {
 
 /// On Windows the count belongs to the computer and its driver, and the command line starts anew
 /// for every job. So what a miss taught is kept. On Linux it is the usual one, but for a stray.
-fn places_file() -> Option<std::path::PathBuf> {
-    cfg!(windows).then(|| crate::files::config().join("way-in"))
+/// `cable`: the headset came from Lumin, not by the buttons. On the first real Windows such a try
+/// missed as if the count were another one, and what it taught then spoiled the tries by the buttons.
+fn places_file(cable: bool) -> Option<std::path::PathBuf> {
+    cfg!(windows).then(|| crate::files::config().join(if cable { "way-in-cable" } else { "way-in" }))
 }
-fn kept_places() -> Option<usize> {
-    parse_places(&std::fs::read_to_string(places_file()?).ok()?)
+fn kept_places(cable: bool) -> Option<usize> {
+    parse_places(&std::fs::read_to_string(places_file(cable)?).ok()?)
+}
+/// What this way learned itself, else what the buttons learned, else the usual count.
+fn places_for(cable: bool, learned: [Option<usize>; 2], kept: impl Fn(bool) -> Option<usize>) -> usize {
+    let one = |c: bool| learned[c as usize].or_else(|| kept(c));
+    one(cable).or_else(|| one(false)).unwrap_or(way_in::PLACES)
 }
 fn parse_places(text: &str) -> Option<usize> {
-    text.trim().parse().ok().filter(|n| (2..80).contains(n))
+    text.trim().parse().ok().filter(|n| (2..way_in::TOO_MANY).contains(n))
 }
 /// If it cannot be kept, the next program costs one try more.
-fn keep_places(n: usize) {
-    if let Some(p) = places_file() {
+fn keep_places(cable: bool, n: usize) {
+    if let Some(p) = places_file(cable) {
         let _ = crate::files::replace(&p, &format!("{n}\n"));
     }
 }
@@ -564,9 +572,10 @@ impl Usb {
         let before = self.last.take().filter(|_| again);
         let mut greeting = Greeting::default();
         let look = |g: &mut Greeting| driver::entries().inspect(|all| g.look(all));
+        let cable = !again && std::mem::take(&mut self.from_lumin);
         if !again {
             greeting.first = !driver::met();
-            if std::mem::take(&mut self.from_lumin) {
+            if cable {
                 leave_lumin(&mut || drop(look(&mut greeting)))?;
             } else {
                 enter_recovery()?;
@@ -592,8 +601,7 @@ impl Usb {
         }
         let place = place(&chip.handle.device());
         let mut last = -1.0;
-        let places = self.places.or_else(kept_places).unwrap_or(way_in::PLACES);
-        let places = greeting.places(places);
+        let places = greeting.places(places_for(cable, self.places, kept_places));
         crate::words::way_in_began();
         way_in::open(&mut chip, program, places, &mut |p| {
             if p - last >= 0.005 || p >= 1.0 {
@@ -607,9 +615,9 @@ impl Usb {
                 // It teaches nothing about the next try, which begins as usual.
                 more = format!(". Windows {} during this try and took {} s for it", if greeting.first { "met the chip for the first time" } else { "got the driver" }, greeting.took.as_secs());
             } else if let Some(n) = m.places {
-                self.places = Some(n);
-                keep_places(n);
-                more = format!(". The next try asks {}", way_in::in_questions(n));
+                self.places[cable as usize] = Some(n);
+                keep_places(cable, n);
+                more = format!(". The next try {}asks {}", if cable { "over the cable " } else { "" }, way_in::in_questions(n));
             }
             format!("mark {} of 10: {}{more}", m.mark, m.why)
         })?;
@@ -657,6 +665,19 @@ mod tests {
         assert_eq!(in_time(long_ago, 1000, Ok(1)), if cfg!(windows) { Err(rusb::Error::Timeout) } else { Ok(1) });
         assert_eq!(in_time(long_ago, 4000, Ok(1)), Ok(1));
         assert_eq!(in_time(long_ago, 1000, Err::<u8, _>(rusb::Error::Pipe)), Err(rusb::Error::Pipe));
+    }
+
+    #[test]
+    fn a_miss_over_the_cable_does_not_spoil_the_buttons() {
+        let none = |_| None;
+        assert_eq!([false, true].map(|c| places_for(c, [None; 2], none)), [way_in::PLACES; 2]);
+        // As on the first real Windows: 56 was right with the buttons, then a try over the cable said 49.
+        let buttons = |c: bool| (!c).then_some(56);
+        assert_eq!([false, true].map(|c| places_for(c, [None; 2], buttons)), [56, 56]);
+        assert_eq!([false, true].map(|c| places_for(c, [None, Some(49)], buttons)), [56, 49]);
+        assert_eq!([false, true].map(|c| places_for(c, [None; 2], |c| Some(if c { 49 } else { 56 }))), [56, 49]);
+        // What was learned just now is newer than the file.
+        assert_eq!([false, true].map(|c| places_for(c, [Some(55), None], buttons)), [55, 55]);
     }
 
     #[test]

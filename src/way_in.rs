@@ -40,6 +40,8 @@ const QUESTIONS: usize = if cfg!(target_os = "macos") { 19 } else if cfg!(window
 pub const PLACES: usize = 2 * QUESTIONS;
 /// After so many it is the same place in the same state: twice around.
 const TWICE_AROUND: usize = 30;
+/// A count from here on is not taken from the file where Windows keeps it.
+pub const TOO_MANY: usize = 80;
 
 pub fn in_questions(places: usize) -> String {
     format!("{}{}", places / 2, if places % 2 == 1 { " and a half" } else { "" })
@@ -145,16 +147,23 @@ struct Signs {
 /// all that was seen on a real chip: with the right count request 13 kills the endpoint, and with
 /// four questions too few the fifth of the others fails. One to three too many pass all questions,
 /// then the endpoint reports an error too early, and the BootROM takes only one more packet.
+///
+/// One place too few is different on a real chip: there request 14 kills the endpoint (our second headset from
+/// Windows, 30 December 2026, twice; one place more was right). The emulator says the call before
+/// the requests fails. So only request 13 stands for the right count.
 fn better(asked: usize, signs: Signs, windows: bool) -> Option<usize> {
     let less = |n: usize| if asked > n + 1 { asked - n } else { asked + TWICE_AROUND - n };
+    let more = |n: usize| if asked + n < TOO_MANY { asked + n } else { asked + n - TWICE_AROUND };
     match signs {
         Signs { question: Some(1), .. } => None,
-        Signs { question: Some(2), .. } => Some(asked + 3),
+        Signs { question: Some(2), .. } => Some(more(3)),
         // Half a question more is possible too. Then the next miss tells.
-        Signs { question: Some(n @ 3..=8), .. } => Some(asked + 2 * (n - 1)),
+        Signs { question: Some(n @ 3..=8), .. } => Some(more(2 * (n - 1))),
         Signs { question: Some(n), .. } => Some(less(23 - n.min(15))),
-        Signs { died: Some(0), listens: true, .. } => Some(asked + 2),
-        Signs { died: Some(n @ 0..=11), .. } => Some(less((13 - n).div_ceil(2))),
+        Signs { died: Some(0), listens: true, .. } => Some(more(2)),
+        Signs { died: Some(n @ 0..=12), .. } => Some(less((13 - n).div_ceil(2))),
+        // 14 was seen. That 15 stands for two places is only the same rule carried on.
+        Signs { died: Some(n @ 14..=15), .. } => Some(more(n - 13)),
         // tx2hax saw no request fail on Windows. Then only trying helps, whole questions first.
         Signs { died: None, requests: true, .. } if windows => {
             let order = [0, 2, 4, 6, 1, 3, 5, 7].map(|n| PLACES - n);
@@ -497,8 +506,17 @@ pub(crate) mod tests {
         let mut r = Record { fail_at: Some(1), ..Default::default() };
         assert_eq!(open(&mut r, &[1; 64], PLACES, &mut |_| ()).unwrap_err().places, None);
         // The usual miss: all was right until the endpoint died.
-        for died in 12..=15 {
-            assert_eq!(better(48, Signs { died: Some(died), requests: true, ..Default::default() }, true), None);
+        for windows in [false, true] {
+            let next = |died| better(55, Signs { died: Some(died), requests: true, ..Default::default() }, windows);
+            assert_eq!([11, 12, 13, 14, 15, 16].map(next), [Some(54), Some(54), None, Some(56), Some(57), None]);
+        }
+        // From every count that can be kept comes one that can be kept.
+        for asked in 2..TOO_MANY {
+            for n in 0..=15 {
+                for signs in [Signs { question: Some(n.max(1)), ..Default::default() }, Signs { died: Some(n), requests: true, ..Default::default() }, Signs { died: Some(n), requests: true, listens: true, ..Default::default() }] {
+                    assert!(better(asked, signs, true).is_none_or(|b| (2..TOO_MANY).contains(&b)), "{asked} {n}");
+                }
+            }
         }
         // Windows shows no failed request.
         let blind = Signs { requests: true, ..Default::default() };

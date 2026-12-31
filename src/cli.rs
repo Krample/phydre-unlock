@@ -72,6 +72,7 @@ This computer
   report                 what happened so far, without serial numbers
   agents                 how an AI agent works with this program and the person beside it
   licenses               the licence of this program and of everything in it
+  version                which one this is
 
 Before or after any command
   --agent NAME           an AI agent gives its name: the window shows who works, and what was done
@@ -221,7 +222,7 @@ impl Ui for Terminal {
             return false;
         }
         self.offered = LOOKS;
-        let q = format!("\n{}\nType yes to do that, or press Enter and use the buttons: ", words::FROM_HERE);
+        let q = format!("\n{}\nFor that, type yes. For the buttons, just use them, without an answer: ", words::FROM_HERE);
         match ask_until(&q, &mut usb::waits) {
             Ok(Some(a)) => a.eq_ignore_ascii_case("yes"),
             // Somebody took the buttons without an answer.
@@ -452,6 +453,8 @@ impl Me {
 /// person, or read files.
 const LIVE: [&str; 13] = ["finish", "pair", "install", "first-app", "run", "apps", "battery", "log", "start", "stop", "uninstall", "restart", "root"];
 
+const VERSION: &str = concat!("Phydre Unlock ", env!("CARGO_PKG_VERSION"));
+
 /// What a command does, for the person who looks at the window meanwhile.
 fn doing(words: &[&str]) -> Option<String> {
     let of = words.get(1).copied().unwrap_or("?");
@@ -460,6 +463,7 @@ fn doing(words: &[&str]) -> Option<String> {
     Some(match words.first().copied().unwrap_or("help") {
         "agents" => "reading the guide".into(),
         "help" => "reading the help".into(),
+        "version" => "reading the version".into(),
         "licenses" => "reading the licences".into(),
         "doctor" => "looking for the headset".into(),
         "report" => "reading the report".into(),
@@ -531,8 +535,11 @@ pub fn run(args: &[String]) -> Res<()> {
 fn work(args: &[String], me: &Me) -> Res<()> {
     let words: Vec<&str> = args.iter().map(String::as_str).filter(|a| !a.starts_with("--")).collect();
     let flags: Vec<&str> = args.iter().map(String::as_str).filter(|a| a.starts_with("--")).collect();
-    if words.first().is_none_or(|w| matches!(*w, "help" | "-h")) || flags.contains(&"--help") {
+    if words.first().map_or(!flags.contains(&"--version"), |w| matches!(*w, "help" | "-h")) || flags.contains(&"--help") {
         return print(HELP.into());
+    }
+    if matches!(words.first(), Some(&"version" | &"-V")) || flags.contains(&"--version") {
+        return print(VERSION.into());
     }
     let allowed: &[&str] = match words[0] {
         "unlock" => &["--setup-screen", "--home", "--root", "--no-root", "--yes", "--older"],

@@ -7,7 +7,7 @@ For a Magic Leap One with Lumin OS 0.98.35 that is new, was reset, or stops at t
 ## Before
 
 - The headset, charged at least half.
-- A computer with Linux, which is better tested, or Windows 10 or 11. Windows 10 was never tried with a real headset, and Windows 11 crashed once at a restart after an unlock: save your open work before you begin.
+- A computer with Linux, which is better tested, or Windows 10 or 11. From Windows, the first setup of a new headset and auto-pair mode were never tried with a real one, and Windows 10 not at all. Windows 11 crashed once at a restart after an unlock with an earlier version; the cause is only partly known. Save your open work before you begin.
 - A USB-C cable that also carries data. Many only charge. No USB hub.
 - **Do not give the headset your Wi-Fi**, now or later.
 - **Count on the two buttons more than once.** The unlock takes them once for each try. After it the headset has to trust your computer. Many new headsets never show that question; then **auto-pair mode** helps, and it takes the buttons twice more: once to turn it on, once to turn it off. The reason: a hidden setting for developers is off on such a headset, and nothing can switch it on before a computer is trusted.
@@ -36,7 +36,7 @@ The first time, the window may show **Allow USB access**. Press that: your compu
 | You see | Do this |
 |---|---|
 | Nothing after the two buttons | Hold Power alone for 15 seconds, let go, then both buttons again. A coloured bar on the lights means that it only charges: press Power once, briefly, and begin again |
-| Dark for more than two minutes after the change | Press Power once, briefly |
+| Dark for more than two minutes after the change | Only if the window says that the change is done, never while it says "Do not turn on this headset yet": press Power once, briefly |
 | The headset shows a picture, but the window still waits for it | Pull the cable out of the Lightpack, wait 5 seconds, and plug it in again. On our second headset this was needed after at least two of three restarts |
 | Still the setup screen | Wait five minutes, then switch off and on once. Still there: choose **Set up headset** again. It repeats nothing that is done |
 | No question in the headset | Many new headsets never ask. Press **Enable auto-pair mode** on that page (on the command line: `phydre pairing-help on` and `off`). It takes the two buttons twice: once to turn **Temporary auto-pair mode** on, once to turn it off again |
@@ -67,7 +67,7 @@ phydre first-app
 | The changes for apps | Six headsets, one of them with this program |
 | Past the setup screen | Two headsets, both factory-new, one of them with this program |
 | The root shell | Two headsets |
-| Version 0.7.2, whose way to the headset 0.8.0 keeps | One headset that was set up already, from Linux: undo, unlock with root, saving and installing apps |
-| The two buttons only once: the headset goes back into recovery mode by itself | Ours, three times: it read and changed over one connection. That it also goes back into recovery mode by itself was seen on another owner's headset, with other programs |
+| Version 0.8.0. 0.8.1 does the same to the headset and differs after a missed try; it had not run on one when this page was written | One headset that was set up already, from Linux and from Windows 11: undo, unlock with root, saving and installing a script app |
+| The two buttons only once: the headset goes back into recovery mode by itself | Our second headset, at each unlock and undo since: it read and changed over one connection. That it also goes back into recovery mode by itself was seen on another owner's headset, with other programs |
 | It starts by itself after the change | Ours, after the unlock. The computer found it on the cable only after the cable was plugged in again |
-| This program, the whole way on this page | One headset, from Linux. From Windows 11 the unlock with root on the same headset, after an undo; the first pages of a new headset only on the computer |
+| This program, the whole way on this page | One headset, from Linux. From Windows 11 the unlock with root on the same headset, twice, each time after an undo; the first pages of a new headset and auto-pair mode only on the computer |

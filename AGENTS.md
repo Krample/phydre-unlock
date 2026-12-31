@@ -24,7 +24,7 @@ If `phydre` is not found, use the full path of the downloaded program. On Window
 ## What you may run
 
 **On your own.** These change nothing in the headset:
-`doctor`, `apps`, `battery`, `log`, `backups`, `report`, `check FILE.mpk`, `help`, `agents`, `licenses`
+`doctor`, `apps`, `battery`, `log`, `backups`, `report`, `check FILE.mpk`, `help`, `agents`, `licenses`, `version`
 
 **When the person has asked for that result:**
 `pair`, `finish`, `first-app`, `install FILE.mpk`, `start APP`, `stop APP`, `restart`, `backup`, `save-app APP`, `check-system`, `new FOLDER`, `run FOLDER`, `sign`, `pack`, `roots`, and `root "COMMAND"` for commands that only read
