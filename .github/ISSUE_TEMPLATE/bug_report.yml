@@ -1,6 +1,6 @@
 name: Bug report
 description: Something failed or looked wrong in Phydre Unlock
-labels: ["bug"]
+labels: ["bug", "needs-triage"]
 body:
   - type: markdown
     attributes:
@@ -63,5 +63,16 @@ body:
     id: report
     attributes:
       label: Diagnostic report or log (no serial numbers)
-      description: Paste relevant lines from "Save diagnostic report…" or `phydre report`. Do not paste `phydre doctor`: it shows your serial number.
+      description: >-
+        Paste only the relevant lines from "Save diagnostic report…" or
+        `phydre report`. Read them first. Do not paste `phydre doctor`: it
+        shows your serial number.
       render: text
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I reviewed everything above and removed any serial numbers, keys, backups, passwords, or private paths.
+          required: true

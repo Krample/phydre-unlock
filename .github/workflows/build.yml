@@ -12,17 +12,102 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev python3-yaml
+      - name: Validate .github YAML files
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys, yaml
+          for path in sorted(pathlib.Path(".github").rglob("*.y*ml")):
+              yaml.safe_load(path.read_text(encoding="utf-8"))
+              print(f"OK: {path}")
+          PY
+      - name: Check for forbidden files or leaked private data
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, subprocess, sys
+
+          raw_files = subprocess.check_output(["git", "ls-files", "-z"])
+          files = [p.decode("utf-8", errors="surrogateescape") for p in raw_files.split(b"\0") if p]
+          errors = []
+          forbidden_ext = (".img", ".pem", ".mpk", ".key", ".p12", ".pfx")
+          for f in files:
+              low = f.lower()
+              if low.endswith(forbidden_ext):
+                  errors.append(f"{f}: forbidden artifact extension")
+              if low.endswith(".bin") and f != "data/ml1-chip.bin":
+                  errors.append(f"{f}: unexpected .bin file")
+
+          stage = subprocess.check_output(["git", "ls-files", "--stage", "-z"])
+          for entry in stage.split(b"\0"):
+              if not entry:
+                  continue
+              mode_and_meta, _, path_b = entry.partition(b"\t")
+              if mode_and_meta.startswith(b"120000 "):
+                  errors.append(f"{path_b.decode('utf-8', errors='replace')}: tracked symlink is not allowed")
+
+          serial_re = re.compile(r"\bG[0-9A-F]{4}M[0-9]{6}\b")
+          synthetic_serial_re = re.compile(r"^G0000M0000\d\d$")
+          key_re = re.compile(r"BEGIN [A-Z0-9 ]*PRIVATE KEY")
+          home_re = re.compile(r"/home/[a-z][a-z0-9_-]*/")
+
+          for f in files:
+              p = pathlib.Path(f)
+              if not p.is_file() or p.stat().st_size > 2_000_000:
+                  continue
+              raw = p.read_bytes()
+              if b"\x00" in raw:
+                  continue
+              text = raw.decode("utf-8", errors="ignore")
+              for idx, line in enumerate(text.splitlines(), 1):
+                  if key_re.search(line):
+                      errors.append(f"{f}:{idx}: private key marker")
+                  if home_re.search(line):
+                      errors.append(f"{f}:{idx}: personal home directory path")
+                  for m in serial_re.finditer(line):
+                      if not synthetic_serial_re.fullmatch(m.group(0)):
+                          errors.append(f"{f}:{idx}: unexpected headset serial pattern")
+
+          if errors:
+              for e in errors[:25]:
+                  print(f"::error::{e}")
+              sys.exit(1)
+          print("Privacy and artifact check passed.")
+          PY
       - name: The tag must name the version of the program
         if: startsWith(github.ref, 'refs/tags/v')
         run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-      - run: sudo apt-get update && sudo apt-get install -y libudev-dev
       - run: ./build.sh release
+      - name: Write test coverage summary
+        if: success()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ## Build and test coverage
+
+          | Check | Status in this job |
+          |---|---|
+          | `.github` YAML validation | Ran |
+          | Tracked privacy & artifact check | Ran |
+          | `chip/` byte-for-byte match against `data/ml1-chip.bin` | Ran (`./build.sh release`) |
+          | `docs/THIRD-PARTY.txt` licence check | Ran (`./build.sh release`) |
+          | Host workspace tests (`cargo test --release --locked --workspace`) | Ran (`./build.sh release`) |
+          | Linux portable + Windows `x86_64` cross-builds | Ran (`./build.sh release`) |
+          | Chip simulation (`./build.sh sim`) | Separate job (tags or manual dispatch only) |
+          | Private-fixture / VM tests | Skipped in public CI |
+          | Real Magic Leap One hardware | Never tested by CI |
+          EOF
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request'
         with:
           name: phydre-unlock
           path: dist/*
@@ -37,6 +122,8 @@ jobs:
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y libudev-dev libclang-dev
       - run: ./build.sh sim
 
