@@ -3,7 +3,7 @@ use crate::{
     about::{self, About},
     backup::{self, images::Extra, restore::What, Saved, Talk, Watch},
     driver,
-    engine::{Engine, Goal, Step, Ui},
+    engine::{Engine, Goal, Step, Ui, STOPPED},
     files,
     lumin::{self, Lumin},
     plan::{Plan, State},
@@ -13,10 +13,11 @@ use crate::{
     words, Res,
 };
 use std::{
+    collections::VecDeque,
     path::PathBuf,
     sync::{atomic::{AtomicBool, Ordering}, mpsc::{self, Receiver, RecvTimeoutError, Sender}, Arc, Mutex, MutexGuard},
     thread::JoinHandle,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -98,6 +99,17 @@ pub struct Shown {
     pub now: Option<words::Now>,
     /// Who else has the headset, and what AI agents did.
     pub agents: turn::Look,
+    /// The headset comes and goes on the cable while nothing is done with it.
+    pub shaky: bool,
+}
+
+/// So often within this time is not a restart or a cable that somebody moves.
+const DROPS: (usize, Duration) = (4, Duration::from_secs(120));
+
+/// Whether the cable is unsteady. Forgets what is long ago.
+fn shaky(drops: &mut VecDeque<Instant>, now: Instant) -> bool {
+    drops.retain(|d| now.saturating_duration_since(*d) < DROPS.1);
+    drops.len() >= DROPS.0
 }
 
 /// Keep the original message separately. Status labels and duplicate checks
@@ -182,6 +194,7 @@ impl Worker {
             face: Face { shown: shown.clone(), answer, stop: stop.clone(), from_here: from_here.clone(), goal: Goal::AsShipped, home, last: None, repaint },
             allow_untested: allow_untested.clone(),
             looks: 0,
+            drops: VecDeque::new(),
         };
         let thread = std::thread::spawn(move || w.run(todo));
         Worker { shown, tasks: Some(tasks), answers, stop, from_here, allow_untested, thread: Some(thread) }
@@ -355,6 +368,8 @@ struct Work {
     allow_untested: Arc<AtomicBool>,
     /// How often in a row the cable looked the same.
     looks: u32,
+    /// When a running headset was gone from the cable all at once.
+    drops: VecDeque<Instant>,
 }
 
 impl Work {
@@ -390,6 +405,18 @@ impl Work {
                         Err(e) => (vec![], Some(e)),
                     };
                     let old = lock(&self.face.shown).seen != seen;
+                    if seen.is_empty() && lock(&self.face.shown).seen.iter().any(|s| s.mode == Mode::Lumin) {
+                        self.drops.push_back(Instant::now());
+                    }
+                    let shaky = shaky(&mut self.drops, Instant::now());
+                    if lock(&self.face.shown).shaky != shaky {
+                        self.face.change(|s| {
+                            s.shaky = shaky;
+                            if shaky {
+                                s.record(words::SHAKY.into());
+                            }
+                        });
+                    }
                     self.looks = if old { 0 } else { self.looks.saturating_add(1) };
                     if old {
                         let about = match &seen[..] {
@@ -630,9 +657,16 @@ impl Work {
                 Ok(if *root { "The headset trusts this computer and root access is ready." } else { "The headset trusts this computer." }.into())
             }
             Task::Apps => {
-                self.lumin.pair()?;
+                let r = self.lumin.pair();
+                let stopped = |w: &Work| w.face.stop.load(Ordering::Relaxed);
+                if stopped(self) {
+                    return Err(STOPPED.into());
+                }
+                r?;
                 self.list()?;
-                self.ask(false);
+                if !stopped(self) {
+                    self.ask(false);
+                }
                 Ok(String::new())
             }
             Task::Install { path, serial } => {
@@ -696,4 +730,28 @@ pub fn status(e: &Engine, v: &crate::engine::View) -> Res<String> {
         out += &format!("{name:<9} {state:<11} {what}\n");
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The times when a user's headset was gone, in seconds (2026-12-31), against an ordinary start.
+    #[test]
+    fn an_unsteady_cable_is_told_from_a_restart() {
+        let start = Instant::now();
+        let ever = |times: &[u64]| {
+            let mut drops = VecDeque::new();
+            times.iter().map(|t| {
+                let now = start + Duration::from_secs(*t);
+                drops.push_back(now);
+                shaky(&mut drops, now)
+            }).collect::<Vec<_>>()
+        };
+        assert_eq!(ever(&[0, 15, 43, 74, 85]), [false, false, false, true, true]);
+        assert_eq!(ever(&[0, 4, 17]), [false; 3], "a start, with its own short gaps");
+        assert_eq!(ever(&[0, 100, 200, 300, 400]), [false; 5]);
+        let mut drops = [0, 1, 2, 3].map(|t| start + Duration::from_secs(t)).into();
+        assert!(shaky(&mut drops, start + Duration::from_secs(4)) && !shaky(&mut drops, start + Duration::from_secs(121)));
+    }
 }

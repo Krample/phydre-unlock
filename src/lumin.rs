@@ -141,7 +141,11 @@ pub const HELP_ON: &str = "paired, but Temporary auto-pair mode is still turned 
 /// Pairs and, if wanted, proves the root shell. Says what it is doing. `stopped` counts while it waits for root.
 pub fn finish(l: &mut dyn Lumin, root: bool, say: &mut dyn FnMut(&str), stopped: &dyn Fn() -> bool) -> Res<()> {
     say("Asking the headset to trust this computer. Put the headset on and accept the prompt if it appears.");
-    l.pair()?;
+    let r = l.pair();
+    if stopped() {
+        return Err(STOPPED.into());
+    }
+    r?;
     // Only what answers counts. The refusal during a setup is readable here, not in an upload.
     match l.packages() {
         Err(e) if e.contains(IN_SETUP) => return Err(HELP_ON.into()),
@@ -444,6 +448,9 @@ mod tests {
         assert_eq!(go(&[no], 5, 2), (Err(STOPPED.into()), 2, 1));
         // The same through the door that everybody uses.
         assert_eq!(finish(&mut Root(vec![no], 0), true, &mut |_| (), &|| true).unwrap_err(), STOPPED);
+        // Stopped while the headset asked: then nothing more is wanted from it.
+        let mut l = Root(vec!["uid=0(root)"], 0);
+        assert_eq!((finish(&mut l, true, &mut |_| (), &|| true).unwrap_err(), l.1), (STOPPED.into(), 0));
     }
 
     #[test]

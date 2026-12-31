@@ -107,6 +107,9 @@ pub fn progress(p: Progress, changes: bool) -> Now {
     Now { title, text, done, pace: None }
 }
 
+/// The cable comes and goes. A hub helped one user (2026-12-31); the way in was never tried through one.
+pub const SHAKY: &str = "The USB connection keeps dropping. Try another cable and another USB port. For one user a USB hub helped: that is fine for apps and backups, but for setup, undo and Check the headset, plug the headset directly into the computer.";
+
 /// "45 seconds", "2 min 5 s".
 fn minutes(s: u32) -> String {
     if s < 60 { format!("{s} second{}", if s == 1 { "" } else { "s" }) } else { format!("{} min {} s", s / 60, s % 60) }

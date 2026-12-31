@@ -5,7 +5,7 @@
 use super::{folder, set, sha1, size, take, text, way::Way, Talk};
 use crate::{files, lumin, mldb, Res};
 use ml1_mpk::{check::{self, App, Level}, manifest::full_name, sign};
-use std::{collections::{BTreeMap, BTreeSet}, fs, io::{ErrorKind, Read, Write}, path::{Path, PathBuf}};
+use std::{collections::{BTreeMap, BTreeSet}, fs, io::{self, ErrorKind, Read, Write}, path::{Path, PathBuf}};
 
 /// The packing happens in this computer's memory, takes some three times as much, and ends at 1 GiB.
 const MOST: u64 = 900 << 20;
@@ -50,18 +50,19 @@ fn unpack(archive: &[u8], sums: &str, list: &str, inside: &str) -> Res<Files> {
     }
 }
 
-/// A package that a headset takes, with its title and version in one.
-fn package(app: &str, files: Files) -> Res<(Vec<u8>, String)> {
+/// A package that a headset takes, its sum from before the check, and its title and version in one.
+fn package(app: &str, files: Files) -> Res<(Vec<u8>, String, String)> {
     let e = |e: ml1_mpk::Error| format!("no file can be made from {app}: {e}");
     let plain = sign::pack_files(files.into_iter().collect()).map_err(e)?;
     let data = sign::sign(&plain, &lumin::identity()?).map_err(e)?;
     drop(plain);
+    let sum = sha1(&data);
     let r = check::check(&data, &lumin::known_roots()).map_err(e)?;
     if r.manifest.package != app {
         return Err(format!("the headset sent {} instead of {app}", r.manifest.package));
     }
     if r.good() {
-        return Ok((data, full_name(&r.manifest.title, &r.manifest.version)));
+        return Ok((data, sum, full_name(&r.manifest.title, &r.manifest.version)));
     }
     let why: Vec<_> = r.lines.into_iter().filter(|l| l.0 == Level::Bad).map(|l| l.1).collect();
     Err(match r.app {
@@ -81,8 +82,52 @@ fn name(app: &str, title: &str) -> String {
     if title.is_empty() || device { app } else { title }.chars().take(100).collect::<String>().trim_end_matches(['.', ' ']).to_string() + ".mpk"
 }
 
-/// Never overwrites: the same copy is there already, or this one gets a number.
-fn write(to: &Path, name: &str, data: &[u8]) -> Res<(PathBuf, bool)> {
+/// How many bytes of this file are not those of `data`, and where the first one is. In pieces: these
+/// files are large, and the package is in memory already.
+fn differs(path: &Path, data: &[u8]) -> io::Result<Option<(u64, u64)>> {
+    let (mut f, mut buf) = (fs::File::open(path)?, vec![0; 1 << 20]);
+    let (mut at, mut first, mut n) = (0, None, 0);
+    loop {
+        let k = f.read(&mut buf)?;
+        if k == 0 {
+            break;
+        }
+        let want = &data[at.min(data.len())..(at + k).min(data.len())];
+        if buf[..k] != *want {
+            for i in (0..k).filter(|i| want.get(*i) != Some(&buf[*i])) {
+                first.get_or_insert((at + i) as u64);
+                n += 1;
+            }
+        }
+        at += k;
+    }
+    if at < data.len() {
+        first.get_or_insert(at as u64);
+        n += (data.len() - at) as u64;
+    }
+    Ok(first.map(|first| (n, first)))
+}
+
+/// After a copy that this computer spoiled. People remove an app once they have saved it.
+const SPOILED: &str = "The copy was not kept, and the app on the headset is as it was: do not remove it. Restart this computer and check its memory and its disk before you save more, \
+or choose a backup folder on another drive. \"phydre check FILE.mpk\" tells whether a copy that you saved before is still whole";
+
+/// Is the file what was packed and checked? The headset's own sums were right before, so what goes
+/// wrong here is this computer's (seen once, a user's Windows laptop, 2026-12-31).
+fn proven(part: &Path, data: &[u8], sum: &str) -> Res<()> {
+    let look = || differs(part, data).map_err(text(part));
+    let bad = look()?;
+    if sha1(data) != sum {
+        return Err(format!("the copy changed in this computer's memory before it was saved. {SPOILED}"));
+    }
+    let Some((n, first)) = bad else { return Ok(()) };
+    let again = if look()? == bad { "" } else { ", and a second look found something else" };
+    Err(format!("this computer's disk did not give back what was written to it: {n} of {} bytes were wrong, the first at {first}{again}. {SPOILED}", data.len()))
+}
+
+/// Never overwrites: the same copy is there already, or this one gets a number. `sum`: of the data,
+/// from when it was packed.
+fn write(to: &Path, name: &str, data: &[u8], sum: &str) -> Res<(PathBuf, bool)> {
     let stem = name.trim_end_matches(".mpk");
     for n in 1.. {
         let path = to.join(if n == 1 { name.into() } else { format!("{stem} ({n}).mpk") });
@@ -92,7 +137,7 @@ fn write(to: &Path, name: &str, data: &[u8]) -> Res<(PathBuf, bool)> {
             // Left by a copy that was cut off just here. There is nothing in it to lose.
             Err(e) if e.kind() == ErrorKind::AlreadyExists && fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() == 0) => {}
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-                if fs::metadata(&path).is_ok_and(|m| m.len() == data.len() as u64) && fs::read(&path).is_ok_and(|d| d == data) {
+                if fs::metadata(&path).is_ok_and(|m| m.len() == data.len() as u64) && differs(&path, data).is_ok_and(|d| d.is_none()) && sha1(data) == sum {
                     return Ok((path, false));
                 }
                 continue;
@@ -102,7 +147,7 @@ fn write(to: &Path, name: &str, data: &[u8]) -> Res<(PathBuf, bool)> {
         // Whole or not at all: half an app must not pass for a copy.
         let part = to.join(format!("{}.part", super::token()));
         let r = files::private(&part).and_then(|mut f| f.write_all(data).and_then(|_| f.sync_all())).map_err(text(&part));
-        let r = r.and_then(|_| fs::read(&part).map_err(text(&part))).and_then(|d| if d == data { Ok(()) } else { Err(format!("{} did not arrive whole on this disk", part.display())) });
+        let r = r.and_then(|_| proven(&part, data, sum));
         if let Err(e) = r.and_then(|_| fs::rename(&part, &path).map_err(text(&path))) {
             let _ = fs::remove_file(&part);
             // Ours, and still empty.
@@ -127,13 +172,13 @@ pub fn save(t: &mut Talk, app: &str, to: &Path) -> Res<(PathBuf, String)> {
         _ if r.starts_with("NONE") => return Err(format!("{app} is not among the apps that were added to this headset")),
         _ => return Err(format!("unexpected answer: {}", r.trim())),
     };
+    let (free, all) = take::room(t)?;
     if used > MOST {
-        let (free, all) = t.room()?;
         let backup = if free < all + take::SPARE { take::NO_ROOM } else { "A backup of the headset holds it too" };
         return Err(format!("{app} is too large to be saved as a file ({}, at most {}). {backup}", size(used), size(MOST)));
     }
     // The headset holds the archive while it is fetched.
-    let (free, need) = (t.room()?.0, used + take::SPARE);
+    let need = used + take::SPARE;
     if free < need {
         return Err(format!("the headset needs {} of free space to pack this app, but only {} is available", size(need), size(free)));
     }
@@ -158,11 +203,14 @@ pub fn save(t: &mut Talk, app: &str, to: &Path) -> Res<(PathBuf, String)> {
     });
     let clean = take::clean(t, r.is_ok());
     r?;
+    t.go_on()?;
     t.watch.now(super::now("Checking the copy", "Packing the app again and checking it like before an install.", None));
     let files = unpack(&archive, &sums, &lists[1], &inside)?;
     drop(archive);
-    let (data, title) = package(app, files)?;
-    let (path, new) = write(to, &name(app, &title), &data)?;
+    t.go_on()?;
+    let (data, sum, title) = package(app, files)?;
+    t.go_on()?;
+    let (path, new) = write(to, &name(app, &title), &data, &sum)?;
     let mut out = if new { format!("{title} saved ({}) to:\n{}", size(data.len() as u64), path.display()) } else { format!("The same copy of {title} is there already:\n{}", path.display()) };
     out += "\n\nThe file holds the app, but nothing that was saved in it. All its contents are the same as on the headset. If you also have the original file, keep that one too.";
     // The second list has everything but links, which no package holds.
@@ -208,7 +256,7 @@ mod tests {
         folder(&dir).unwrap();
         let mut names = vec![];
         for (d, new) in [("one", true), ("one", false), ("two", true), ("two", false)] {
-            let (p, n) = write(&dir, "A 1.mpk", d.as_bytes()).unwrap();
+            let (p, n) = write(&dir, "A 1.mpk", d.as_bytes(), &sha1(d.as_bytes())).unwrap();
             assert_eq!((n, fs::read_to_string(&p).unwrap()), (new, d.into()));
             names.push(p.file_name().unwrap().to_str().unwrap().to_string());
         }
@@ -216,12 +264,36 @@ mod tests {
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 2, "no half file stays");
         // Somebody's own file with a name like ours stays as it is.
         fs::write(dir.join("B 1.part"), "mine").unwrap();
-        write(&dir, "B 1.mpk", b"app").unwrap();
+        write(&dir, "B 1.mpk", b"app", &sha1(b"app")).unwrap();
         assert_eq!(fs::read_to_string(dir.join("B 1.part")).unwrap(), "mine");
         // A copy that was cut off right after it took the name.
         fs::write(dir.join("C 1.mpk"), "").unwrap();
-        assert_eq!(write(&dir, "C 1.mpk", b"app").unwrap(), (dir.join("C 1.mpk"), true));
+        assert_eq!(write(&dir, "C 1.mpk", b"app", &sha1(b"app")).unwrap(), (dir.join("C 1.mpk"), true));
+        // Spoiled in memory after it was packed: nothing of it stays, not even the name.
+        let e = write(&dir, "D 1.mpk", b"app", &sha1(b"apq")).unwrap_err();
+        assert!(e.contains("memory") && e.contains("do not remove it") && !dir.join("D 1.mpk").exists(), "{e}");
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_disk_that_does_not_give_back_what_it_got() {
+        let part = std::env::temp_dir().join(format!("ml1-app-disk-{}", std::process::id()));
+        let good: Vec<u8> = (0..(2 << 20) + 5).map(|i| (i % 251) as u8).collect();
+        let look = |on_disk: &[u8]| {
+            fs::write(&part, on_disk).unwrap();
+            (differs(&part, &good).unwrap(), proven(&part, &good, &sha1(&good)))
+        };
+        assert_eq!(look(&good), (None, Ok(())));
+        let mut bad = good.clone();
+        (bad[1_500_000], bad[2_000_000]) = (!bad[1_500_000], !bad[2_000_000]);
+        let (d, r) = look(&bad);
+        let e = r.unwrap_err();
+        assert_eq!(d, Some((2, 1_500_000)));
+        assert!(e.contains("2 of 2097157 bytes were wrong, the first at 1500000. ") && e.contains("do not remove it"), "{e}");
+        assert_eq!(look(&good[..good.len() - 3]).0, Some((3, good.len() as u64 - 3)));
+        assert_eq!(look(&[&good[..], b"xy"].concat()).0, Some((2, good.len() as u64)));
+        assert_eq!(look(b"").0, Some((good.len() as u64, 0)));
+        fs::remove_file(&part).unwrap();
     }
 
     /// Apps from a real backup: ML1_APPS=<folder with data.cpio and data.sha1>. Skipped without it.
@@ -237,7 +309,7 @@ mod tests {
             let files = set.content.iter().filter_map(|(p, c)| Some((p.strip_prefix(&inside)?.to_string(), cpio[c.0 as usize..][..c.1 as usize].to_vec()))).collect::<Files>();
             let n = files.len();
             match package(app, files) {
-                Ok((d, title)) => {
+                Ok((d, _, title)) => {
                     good += 1;
                     eprintln!("{app}: {n} files, {} bytes: {}", d.len(), name(app, &title));
                 }

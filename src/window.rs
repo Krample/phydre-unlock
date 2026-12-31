@@ -566,6 +566,9 @@ impl Window {
         if let Some(e) = &s.usb_trouble {
             ui.colored_label(BAD_TEXT, e);
         }
+        if s.shaky {
+            inline_note(ui, Badge::Warning, "Unsteady connection:", words::SHAKY);
+        }
         let connected = s.seen.iter().any(|x| x.trouble.is_none());
         if let Some((Task::AllowUsb, r)) = &s.done {
             // Once a healthy headset is detected, hide the stale "unplug and reconnect" success notice.
@@ -989,6 +992,15 @@ impl Window {
         self.dark = s.seen.iter().any(|x| x.mode != Mode::Lumin).then(|| self.dark.unwrap_or(now));
         let dark = self.dark.is_some_and(|t| now - t > 6.0);
         if matches!(s.busy, Some(Task::Finish(_) | Task::Apps)) {
+            nav.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if self.stopping {
+                    // One question to the headset is never broken off.
+                    ui.weak("Stopping. This can take up to 90 seconds if the headset is still asking.");
+                } else if button(ui, "Stop") {
+                    self.worker.stop();
+                    self.stopping = true;
+                }
+            });
             ui.label(big("Check inside the headset"));
             return card(ui, ACCENT, |ui| {
                 ui.label(RichText::new("Put the headset on. It may ask to allow USB debugging. Check the box to always trust this computer, then accept with the Control.\n\nNo prompt? This computer may already be trusted. Just wait a moment.").size(16.5));
@@ -1012,6 +1024,7 @@ impl Window {
                 self.ready_serial = s.about.as_ref().map(|a| a.serial.clone());
                 return self.go(Page::Ready);
             }
+            Some((Task::Finish(_) | Task::Apps, Err(e))) if e == STOPPED => self.worker.clear(),
             // It is not running, so "Try again" could only fail again. The page below says what to do,
             // also when a change is not finished. The way to the pairing help stays: that starts here too.
             Some((Task::Finish(_), Err(e))) if dark && e != crate::mldb::NO_TRUST => self.worker.clear(),
@@ -1214,6 +1227,9 @@ impl Window {
         } else {
             inline_note(ui, Badge::Warning, "No headset connected:", "Connect one awake Magic Leap One headset over USB-C to manage apps.");
         }
+        if s.shaky {
+            inline_note(ui, Badge::Warning, "Unsteady connection:", words::SHAKY);
+        }
         if let Some((_, r)) = s.done.as_ref().filter(|(t, _)| !matches!(t, Task::Root(_))) {
             outcome(ui, r);
         }
@@ -1242,6 +1258,20 @@ impl Window {
                 };
                 ui.label(text);
             });
+            // Each app below has a "Stop" of its own, so these say what they stop.
+            let what = match t {
+                Task::SaveApp { .. } => Some("Stop copying"),
+                Task::Apps | Task::Finish(_) => Some("Stop connecting"),
+                _ => None,
+            };
+            if let Some(what) = what {
+                if self.stopping {
+                    ui.weak("Stopping safely…");
+                } else if button(ui, what) {
+                    self.worker.stop();
+                    self.stopping = true;
+                }
+            }
         }
         if let Some((path, pkg, title, ver)) = self.pending_replace.clone() {
             callout(ui, Badge::Warning, "Replace installed app?", |ui| {
@@ -2230,7 +2260,7 @@ fn cancellable(s: &Shown) -> bool {
     {
         return false;
     }
-    matches!(s.busy, Some(Task::Unlock { .. } | Task::Undo(_) | Task::PairingHelp(_) | Task::Status | Task::Backup { .. } | Task::Restore { .. }))
+    matches!(s.busy, Some(Task::Unlock { .. } | Task::Undo(_) | Task::PairingHelp(_) | Task::Status | Task::Backup { .. } | Task::Restore { .. } | Task::Finish(_) | Task::Apps | Task::SaveApp { .. }))
 }
 
 /// So many of them in the list of what agents did.
@@ -2306,6 +2336,7 @@ fn outcome(ui: &mut Ui, r: &Result<String, String>) {
         Ok(t) if !t.is_empty() => card(ui, GOOD, |ui| {
             ui.add(egui::Label::new(t).selectable(true));
         }),
+        Err(t) if t == STOPPED => drop(ui.weak("Stopped.")),
         Err(t) if !t.is_empty() => callout(ui, Badge::Error, "Action failed", |ui| {
             ui.add(egui::Label::new(sentence(t)).selectable(true));
         }),

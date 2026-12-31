@@ -660,6 +660,58 @@ fn a_finished_headset_needs_no_setup() {
     b.h.get_by_label("Resume setup");
 }
 
+/// Both could only be waited for before (a user's report, 2026-12-31).
+#[test]
+fn connecting_and_copying_an_app_can_be_stopped() {
+    let mut b = Bench::new("stop-connect");
+    b.h.state_mut().root = true;
+    b.cable(|c| (c.seen, c.hold, c.no_root) = (one(Mode::Lumin, None), true, true));
+    b.click("Manage apps");
+    b.wait("G0000M000000");
+    b.click("I see the home menu");
+    b.wait("Paired. Checking root access.");
+    b.click("Stop");
+    b.wait("Stopping. This can take up to 90 seconds");
+    b.cable(|c| c.hold = false);
+    // Back to the question, and no error.
+    b.wait("I see the home menu");
+    assert!(b.h.query_by_label_contains("Connection failed").is_none() && b.h.state().worker.shown().done.is_none());
+
+    b.cable(|c| c.no_root = false);
+    b.click("I see the home menu");
+    b.wait("Your headset is ready");
+    b.click("Install test app (Desk Timer)");
+    b.wait("Desk Timer 0.2.0 installed");
+    let made = lumin::prepare(lumin::first_app().unwrap()).unwrap();
+    b.cable(|c| (c.files.add_app(lumin::FIRST, &made.data), c.hold = true).1);
+    let to = b.h.state().home.join("copies");
+    b.h.state_mut().folder = to.clone();
+    // The last row is the app of the root shell, which has no copy.
+    b.click_nth("Save a copy", 0);
+    b.wait("Stop copying");
+    b.click("Stop copying");
+    b.wait("Stopping safely…");
+    b.cable(|c| c.hold = false);
+    b.wait("Stopped.");
+    assert!(b.h.query_by_label("Action failed").is_none() && !to.join("Apps").join("Desk Timer 0.2.0.mpk").exists());
+    b.cable(|c| assert!(c.files.is_clean()));
+}
+
+/// A user's headset came and went every few seconds; the window only blinked.
+#[test]
+fn an_unsteady_cable_gets_advice() {
+    let mut b = Bench::new("shaky");
+    b.click("Manage apps");
+    for _ in 0..4 {
+        assert!(b.h.query_by_label_contains("keeps dropping").is_none());
+        b.cable(|c| c.seen = one(Mode::Lumin, None));
+        b.wait("Put the headset on");
+        b.cable(|c| c.seen = vec![]);
+        b.wait("Connect your headset");
+    }
+    b.wait("The USB connection keeps dropping");
+}
+
 /// What an app has saved is lost with it, so the second half of a double click must not say yes.
 #[test]
 fn removing_an_app_takes_a_tick() {

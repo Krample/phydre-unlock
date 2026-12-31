@@ -50,7 +50,7 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 > | **Linux (`x86_64`)** | GUI + CLI (single binary) | ✅ Proven | Full unlock, undo, pairing, apps, root shell, backups, and single-file restore verified on real hardware. Direct USB port required. |
 > | **Windows 11 (`x86_64`)** | GUI `.exe` + CLI `.zip` | 🟡 Partial | Unlock with root, undo, pairing, installing a script app, saving one (the file was checked, not installed), root shell, backup of data and calibration, system check, and restart ran on real hardware, on one PC. The first setup of a new headset, restore, auto-pair, native or store apps, and a backup of partitions never did. Windows crashed once while restarting after an unlock (cause only partly known). |
 > | **Windows 10 (`x86_64`)** | GUI `.exe` + CLI `.zip` | 🟡 Partial | One user's computer (21H2), with `0.8.2`, from their report: the unlock with root on two headsets, pairing, auto-pair mode, root shell on at least one of them, and saving apps. Undo and restore were never tried there, and no backup was made: the headset was too full. |
-> | **macOS / ARM64 / VMs / USB Hubs** | None | ❌ Not supported | No macOS or ARM64 builds. Virtual machines and USB hubs have not been tried with a real headset; recovery mode depends on exact USB behavior, so do not count on them. |
+> | **macOS / ARM64 / VMs / USB Hubs** | None | ❌ Not supported | No macOS or ARM64 builds. Virtual machines have not been tried with a real headset, and setup, undo and checks not through a USB hub: recovery mode depends on exact USB behavior, so do not count on them. One user copied apps through a hub. |
 >
 > #### Feature Progress
 > | Feature | Status | Details |
@@ -72,7 +72,7 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 ## Requirements
 
 - **Headset:** Magic Leap One or Creator Edition running **Lumin OS 0.98.35, build `A4C.220708.01`** (Phydre checks this automatically and stops on anything else). The business edition calls its build `A4D.220708.01` 0.98.35 too; that one is not supported.
-- **Computer:** 64-bit (`x86_64`) PC running **Linux** or **Windows 10 / 11**. Do not use a virtual machine or a USB hub.
+- **Computer:** 64-bit (`x86_64`) PC running **Linux** or **Windows 10 / 11**. Do not use a virtual machine, or a USB hub for setup, undo and checks.
 - **Cable & charge:** A USB-C **data** cable (short cables work best; many USB-C cables only charge) and a headset charged to at least 50%.
 - **Time:** About 10 minutes for setup, plus 5 minutes for the recommended backup.
 - **Offline:** Keep the headset off the internet. Never connect it to Wi-Fi with internet access.

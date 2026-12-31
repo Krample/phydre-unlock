@@ -36,6 +36,12 @@ rm -rf $u $u.pid $u.id $u.sh $u.s";
 /// Where versions up to 0.6.1 packed. A backup that was cut off there must not end up in this one.
 const OLD: &str = "/data/user/1/apps/com.magicleap.invaders/documents/C1";
 
+/// Free and used room for /data, once nothing of an earlier copy that was cut off lies there any more.
+/// It would count twice: as data to pack, and as room that is missing for it. Only before a new copy.
+pub fn room(t: &mut Talk) -> Res<(u64, u64)> {
+    t.room_after(&format!("{CLEAN};rm -rf {OLD}/ud {OLD}/bk {C1}/bk;"))
+}
+
 fn poll_cmd() -> String {
     format!(
         "u={C1}/ud;p=;[ -f $u.pid ]&&read b p <$u.pid;if [ -f $u/ready ];then echo READY;cat $u/sums;\
@@ -152,7 +158,7 @@ pub fn clean(t: &mut Talk, well: bool) -> bool {
 const NAMES: [&str; 7] = ["cpio", "list", "clist", "sha1", "meta", "err", "differences"];
 
 fn pack(t: &mut Talk, dir: &Path, rest: u64) -> Res<Way> {
-    let (free, used) = t.room()?;
+    let (free, used) = room(t)?;
     let mut way = Way::new(used, rest);
     let need = used + SPARE;
     if free < need {
