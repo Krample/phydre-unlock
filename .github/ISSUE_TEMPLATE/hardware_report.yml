@@ -1,12 +1,12 @@
 name: Headset test report
 description: Share how a real Magic Leap One run went (helps update docs/STATUS.md)
-labels: ["hardware-report"]
+labels: ["hardware-report", "needs-triage"]
 body:
   - type: markdown
     attributes:
       value: |
         Real-headset reports help keep `docs/STATUS.md` accurate for everyone.
-        **Do not include serial numbers, backups, or private keys.** Use **Help and recovery → Save diagnostic report…** (`phydre report`) for safe logs.
+        **Do not include serial numbers, backups, or private keys.** Use **Help and recovery → Save diagnostic report…** (`phydre report`) and read the file yourself before pasting any lines.
 
   - type: dropdown
     id: os
@@ -63,3 +63,11 @@ body:
       description: How far the headset got before, whether the pairing prompt appeared, any surprises, and redacted `phydre report` lines if helpful.
     validations:
       required: true
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I reviewed everything above and removed any serial numbers, keys, backups, passwords, or private paths.
+          required: true

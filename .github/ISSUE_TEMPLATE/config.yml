@@ -1,1 +1,11 @@
 blank_issues_enabled: true
+contact_links:
+  - name: Report a security or hardware-safety problem privately
+    url: https://github.com/Krample/phydre-unlock/security/advisories/new
+    about: Use GitHub's private advisory flow instead of posting sensitive details in a public issue.
+  - name: Troubleshooting
+    url: https://github.com/Krample/phydre-unlock/blob/main/docs/TROUBLESHOOTING.md
+    about: Look up common USB, pairing, root, backup, and app error messages.
+  - name: What has been tested
+    url: https://github.com/Krample/phydre-unlock/blob/main/docs/STATUS.md
+    about: See what has been proven on real headsets versus tested only on a computer.

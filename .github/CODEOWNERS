@@ -1,0 +1,25 @@
+# Safety-critical, build, and release paths request maintainer review.
+/.github/                     @Krample
+/AGENTS.md                    @Krample
+/build.sh                     @Krample
+/licenses.py                  @Krample
+/rust-toolchain.toml          @Krample
+/Cargo.toml                   @Krample
+/Cargo.lock                   @Krample
+/chip/                        @Krample
+/chip-sim/                    @Krample
+/data/ml1-chip.bin            @Krample
+/data/patches-0.98.35.txt     @Krample
+/data/70-magic-leap-one.rules @Krample
+/src/way_in.rs                @Krample
+/src/usb.rs                   @Krample
+/src/capture.rs               @Krample
+/src/table.rs                 @Krample
+/src/engine.rs                @Krample
+/src/plan.rs                  @Krample
+/src/job.rs                   @Krample
+/src/backup/                  @Krample
+/src/driver.rs                @Krample
+/mpk/                         @Krample
+/docs/SAFETY.md               @Krample
+/docs/STATUS.md               @Krample
