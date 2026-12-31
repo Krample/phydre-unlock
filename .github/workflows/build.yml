@@ -1,13 +1,26 @@
-# Builds and tests every change. A tag "v..." also prepares a GitHub pre-release with the Linux and
-# Windows downloads, the source of libusb, SHA256SUMS, and a signed provenance statement from GitHub.
+# Builds and tests `main`, pull requests, release tags, nightly runs and manual dispatches.
+# Pushing a tag "v..." also prepares a GitHub pre-release with the Linux and Windows downloads,
+# the source of libusb, SHA256SUMS, and a signed provenance statement from GitHub.
 # It stays a draft that only the owner sees, until the owner publishes it by hand. GitHub signs only
 # for public repositories on an account like this one, so a tag in a private one fails there.
 # The actions are pinned to exact commits.
 name: build
 on:
   push:
+    branches: [main]
+    tags: ['v*']
   pull_request:
+  schedule:
+    - cron: '0 5 * * *'
   workflow_dispatch:
+    inputs:
+      usb_mode:
+        description: 'usb-sim session mode (smoke or extended)'
+        type: choice
+        default: smoke
+        options:
+          - smoke
+          - extended
 
 permissions:
   contents: read
@@ -28,11 +41,58 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # Real Engine + ml1-chip.bin + chip-sim on synthetic blocks (unlock, undo, storage faults, and
+  # unmodified production-table refusal). Fast enough to run on every push and pull request.
+  sim-fast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libclang-dev
+      - run: ./build.sh sim-fast
+
+  # End-to-end USB tests in a Linux QEMU guest (usb-redir + real udevd + real libusb) against
+  # fake-chip + chip-sim, exercising the built portable Linux release binary plus the synthetic
+  # unlock/undo harness. Runs smoke on pushes/PRs/tags and extended on nightly schedule or dispatch.
+  usb-sim:
+    needs: [build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: phydre-unlock
+          path: dist
+      - name: Unpack portable Linux release binary
+        run: |
+          mkdir -p dist-linux
+          tar -xzf dist/*-linux-x86_64.tar.gz -C dist-linux --strip-components=1
+          test -x dist-linux/phydre
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libclang-dev qemu-system-x86 cpio zstd
+      - name: Prepare kernel and optional KVM access for QEMU guest
+        run: |
+          sudo chmod +r /boot/vmlinuz-*
+          if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm || true; fi
+      - name: Run usb-sim QEMU sessions
+        env:
+          USB_MODE: ${{ github.event_name == 'schedule' && 'extended' || (github.event_name == 'workflow_dispatch' && inputs.usb_mode || 'smoke') }}
+        run: MODE="$USB_MODE" PHYDRE="$PWD/dist-linux/phydre" ./build.sh usb-sim
+      - name: Upload usb-sim logs on failure or timeout
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: usb-sim-logs
+          path: |
+            usb-sim/target/vm-session/*.out
+            usb-sim/target/vm-session/*/*.log
+          if-no-files-found: ignore
+
   # The headset's own program against an imitation chip, with a fault at every command of its storage.
   # It takes about three hours of processor time. So: before a release, or when started by hand, which
   # is due after every change in chip/, chip-sim/, src/job.rs, src/plan.rs or src/engine.rs.
   sim:
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
@@ -41,8 +101,8 @@ jobs:
       - run: ./build.sh sim
 
   release:
-    needs: [build, sim]
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, sim, sim-fast, usb-sim]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -251,7 +251,6 @@ impl<'a> Engine<'a> {
                 self.found(now[0].serial.clone())?;
                 self.note("the running headset is asked to go into recovery mode")?;
                 self.headset.leave_lumin();
-                self.dark = true;
                 return Ok(());
             }
             self.ui.pause();
@@ -310,6 +309,7 @@ impl<'a> Engine<'a> {
         }
         if why.starts_with(usb::LUMIN_STAYS) {
             *miss -= 1;
+            self.dark = false;
             return self.ui.step(Step::Note(format!("{why}. {}", crate::words::LUMIN_STAYS)));
         }
         self.ui.step(Step::Missed(*miss));
@@ -342,6 +342,9 @@ impl<'a> Engine<'a> {
             let ui = &mut self.ui;
             match self.headset.session(&file, again, &mut |p| ui.step(Step::Session(p, changes)))? {
                 Outcome::Miss(why) => {
+                    if why.starts_with(usb::LUMIN_STAYS) {
+                        self.dark = false;
+                    }
                     // The program never ran, so all is as it was before this try.
                     if changes && !open {
                         self.finish()?;

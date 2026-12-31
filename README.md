@@ -203,7 +203,9 @@ Builds run on **Linux `x86_64`** and require `curl`, a C compiler (`gcc` / `cc`)
 
 ```bash
 ./build.sh             # build target/release/phydre for this machine
-./build.sh release     # run full test suite and build Linux + Windows artifacts into dist/
+./build.sh release     # run workspace test suite and build Linux + Windows artifacts into dist/
+./build.sh sim-fast    # real engine + chip program against synthetic blocks (about 2 min)
+./build.sh usb-sim     # end-to-end Linux USB tests in QEMU against fake-chip (needs qemu-system-x86 + usb-redir)
 ./build.sh sim         # test the program for the headset's chip against a simulated chip (about 30 min)
 ```
 

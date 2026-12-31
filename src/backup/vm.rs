@@ -98,6 +98,9 @@ struct Bench {
 impl Bench {
     fn new() -> Option<Bench> {
         let (Some(dir), Some(run)) = (std::env::var_os("ML1_VM"), std::env::var_os("ML1_VM_RUN")) else {
+            if std::env::var_os("ML1_REQUIRE").is_some() {
+                panic!("ML1_REQUIRE is set, but ML1_VM and ML1_VM_RUN are not both set");
+            }
             eprintln!("skipped: ML1_VM is not set");
             return None;
         };
@@ -242,9 +245,17 @@ fn vm_nothing_to_restore() {
 /// different ways, and reads what this prints.
 #[test]
 fn vm_the_whole_system() {
-    let (Some(dir), Some(run)) = (std::env::var_os("ML1_VM"), std::env::var_os("ML1_VM_RUN")) else { return };
+    let (Some(dir), Some(run)) = (std::env::var_os("ML1_VM"), std::env::var_os("ML1_VM_RUN")) else {
+        if std::env::var_os("ML1_REQUIRE").is_some() {
+            panic!("ML1_REQUIRE is set, but ML1_VM and ML1_VM_RUN are not both set");
+        }
+        return eprintln!("skipped: ML1_VM is not set");
+    };
     let mut vm = Vm { dir: dir.into(), run: run.into() };
     if !vm.sh("cat /proc/mounts").contains(" /system ") {
+        if std::env::var_os("ML1_REQUIRE").is_some() {
+            panic!("ML1_REQUIRE is set, but /system is not mounted in the VM");
+        }
         return eprintln!("skipped: no system there");
     }
     let before = vm.sh(&format!("ls {C1}"));

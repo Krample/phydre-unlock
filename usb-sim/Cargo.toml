@@ -1,0 +1,27 @@
+[package]
+name = "usb-sim"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "The imitation chip as a USB device for a virtual machine, and a tool that unlocks it. For tests only"
+
+[lib]
+name = "usb_sim"
+
+[[bin]]
+name = "fake-chip"
+path = "src/main.rs"
+
+[[bin]]
+name = "phydre-sim-harness"
+path = "src/bin/harness.rs"
+
+[workspace]
+
+[dependencies]
+# Runs the program that comes in. Links Unicorn (GPL-2.0), so nothing of this folder is ever released.
+chip-sim = { path = "../chip-sim" }
+phydre-unlock = { path = "..", default-features = false }
+rsa = "0.9"
+rustix = { version = "1", features = ["net"] }

@@ -52,5 +52,5 @@ codegen-units = 1
 opt-level = "s"
 
 [workspace]
-exclude = ["chip", "chip-sim", "vendor"]
+exclude = ["chip", "chip-sim", "usb-sim", "vendor"]
 members = ["mpk"]
