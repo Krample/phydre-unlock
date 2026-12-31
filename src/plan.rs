@@ -85,6 +85,50 @@ pub fn state(s: &System, p: &Patch, kept: &Kept) -> Res<State> {
     })
 }
 
+/// Patches whose block hash matches neither the shipped nor the patched 0.98.35 block.
+pub fn strangers<'a>(s: &System, table: &'a Table) -> Vec<&'a Patch> {
+    table
+        .0
+        .iter()
+        .filter(|p| {
+            s.blocks.get(&p.block).is_none_or(|page| {
+                let have = sha(page);
+                have != p.old_sha && have != p.new_sha
+            })
+        })
+        .collect()
+}
+
+/// Plain-English comparison of every known patch block against 0.98.35. Never writes or fails.
+pub fn compare(s: &System, table: &Table) -> String {
+    let total = table.0.len();
+    let bad = strangers(s, table);
+    if bad.is_empty() {
+        return format!("all {total} checked blocks match 0.98.35");
+    }
+    let matched = total - bad.len();
+    let list: Vec<String> = bad.iter().map(|p| format!("{} (block {})", p.name, p.block)).collect();
+    format!("checksums differ from 0.98.35 in {} of {total} blocks ({matched} matched): {}", bad.len(), list.join(", "))
+}
+
+/// Same comparison with 16-hex SHA-256 prefixes of differing blocks for `journal.txt` and reports.
+pub fn journal_compare(s: &System, table: &Table) -> String {
+    let total = table.0.len();
+    let bad = strangers(s, table);
+    if bad.is_empty() {
+        return format!("compare: all {total} blocks match 0.98.35");
+    }
+    let matched = total - bad.len();
+    let list: Vec<String> = bad
+        .iter()
+        .map(|p| match s.blocks.get(&p.block) {
+            Some(page) => format!("{}@{}={}", p.name, p.block, &sha(page)[..16]),
+            None => format!("{}@{}=missing", p.name, p.block),
+        })
+        .collect();
+    format!("compare: {matched}/{total} match 0.98.35, {} differ: {}", bad.len(), list.join(", "))
+}
+
 /// Writes that bring one group of patches to the wanted state. Empty: nothing to do.
 pub fn group(s: &System, patches: &[&Patch], on: bool, kept: &mut Kept) -> Res<Vec<Write>> {
     let (mut code, mut check) = (vec![], vec![]);

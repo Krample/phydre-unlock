@@ -80,8 +80,23 @@ pub fn report(home: &Path, log: &[String]) -> String {
     let mut names: Vec<String> = fs::read_dir(home).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
     names.sort();
     for (i, n) in names.iter().enumerate() {
-        if let Ok(t) = fs::read_to_string(home.join(n).join("journal.txt")) {
-            out += &format!("\n--- headset {}\n{t}", i + 1);
+        let dir = home.join(n);
+        if !dir.is_dir() {
+            continue;
+        }
+        let about = fs::read_to_string(dir.join("about.txt")).ok();
+        let journal = fs::read_to_string(dir.join("journal.txt")).ok();
+        if about.is_none() && journal.is_none() {
+            continue;
+        }
+        out += &format!("\n--- headset {}\n", i + 1);
+        if let Some(a) = about {
+            for l in a.lines().filter(|l| l.starts_with("name=") || l.starts_with("release=")) {
+                out += &format!("{l}\n");
+            }
+        }
+        if let Some(t) = journal {
+            out += &t;
         }
     }
     if let Some(t) = crate::driver::notes() {
@@ -98,6 +113,8 @@ pub fn session_log(home: &Path, lines: &[String]) -> String {
 }
 
 fn redact(mut out: String, names: &[String]) -> String {
+    // Only redact 8+ char names (Magic Leap serials are 12 chars) so short non-serial files
+    // in `home` like `agents` or `in-use` do not corrupt report text.
     for n in names.iter().filter(|n| n.len() >= 8) {
         out = out.replace(n.as_str(), "(serial number)");
     }
@@ -118,6 +135,26 @@ mod tests {
         assert_eq!(super::named(&at), at.join("ml1-unlock"));
         std::fs::create_dir(at.join("phydre")).unwrap();
         assert_eq!(super::named(&at), at.join("phydre"));
+        std::fs::remove_dir_all(at).unwrap();
+    }
+
+    #[test]
+    fn report_includes_about_without_journal_and_redacts_serial() {
+        let at = std::env::temp_dir().join(format!("phydre-report-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&at);
+        let serial = "G0000M000000";
+        std::fs::create_dir_all(at.join(serial)).unwrap();
+        std::fs::write(
+            at.join(serial).join("about.txt"),
+            "name=Magic Leap One Creator Edition\nrelease=ml/phaedra_full/phaedra:0.98.20/A4C.220101.01/1:user/release-keys\ntrusts=yes\n",
+        )
+        .unwrap();
+        let text = super::report(&at, &[format!("connected {serial}")]);
+        assert!(text.contains("--- headset 1"), "{text}");
+        assert!(text.contains("name=Magic Leap One Creator Edition"), "{text}");
+        assert!(text.contains("release=ml/phaedra_full/phaedra:0.98.20/"), "{text}");
+        assert!(!text.contains("trusts=yes"), "{text}");
+        assert!(!text.contains(serial), "serial leaked: {text}");
         std::fs::remove_dir_all(at).unwrap();
     }
 }

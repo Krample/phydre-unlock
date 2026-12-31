@@ -381,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "phydre-unlock"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "ml1-mpk",
  "rand",

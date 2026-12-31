@@ -163,6 +163,35 @@ impl System {
         Ok(())
     }
 
+    /// Non-sensitive summary of the dm-verity table and release for `journal.txt` / reports.
+    /// Never fails or panics on malformed or incomplete blocks and never logs raw table text or root digests.
+    pub fn layout_summary(&self, runs: bool) -> String {
+        let clean = |s: &str, max: usize| -> String {
+            s.chars().filter(|c| c.is_ascii_graphic() || *c == ' ').take(max).collect()
+        };
+        let slot = self.slot.letter();
+        let runs = if runs { "yes" } else { "no" };
+        let release = self.release().map_or_else(|| "not found".into(), |r| clean(&r, 120));
+        let Some(id) = self.blocks.get(&table::IDENTITY) else {
+            return format!("layout {slot}: runs {runs}, table missing, identity missing, release {release}");
+        };
+        let id_hash = sha(id);
+        let id_hex = &id_hash[..16];
+        let len = u32::from_le_bytes(id[264..268].try_into().unwrap()) as usize;
+        if id[..4] != [0x01, 0xB0, 0x01, 0xB0] || len == 0 || 268 + len > BS {
+            return format!("layout {slot}: runs {runs}, table missing, identity {id_hex}, release {release}");
+        }
+        let text = String::from_utf8_lossy(&id[268..268 + len]);
+        let w: Vec<&str> = text.trim_end_matches('\0').split_whitespace().collect();
+        if w.len() < 10 {
+            return format!("layout {slot}: runs {runs}, table short ({} fields), identity {id_hex}, release {release}", w.len());
+        }
+        let blocks = format!("{}/{}/{}", clean(w[3], 16), clean(w[4], 16), clean(w[5], 16));
+        let hash = clean(w[7], 16);
+        let salt = if w[9] == SALT { "matches" } else { "differs" };
+        format!("layout {slot}: runs {runs}, table present, blocks {blocks}, hash {hash}, salt {salt}, identity {id_hex}, release {release}")
+    }
+
     /// Is this the system that the headset really starts? A change to the other one has no effect.
     pub fn runs(&self, v: &Verity) -> bool {
         sha_raw(&self.blocks[&table::IDENTITY][8..264]) == v.last

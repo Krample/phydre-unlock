@@ -1,6 +1,6 @@
 # What is proven, and what is not
 
-State: 31 December 2026, version 0.8.2, the first public one. It does to a headset what 0.8.0 did. 0.8.2 itself had not run on a headset when this page was written; the notes of its release say whether it has since, because this page is part of the download. 0.8.0, never published, has undone and unlocked one real headset, ours, from Linux and from Windows 11. 0.8.1, also never published, never changed the system: from Windows it read the same headset twice and installed a script app over its older version. Before that, 0.7.0, 0.7.1 and 0.7.2 did the same as 0.8.0, one unlock from Windows 11.
+State: 31 December 2026, version 0.8.3. It does to a 0.98.35 headset what 0.8.0 did. 0.8.3 itself had not run on a headset when this page was written; the notes of its release say whether it has since, because this page is part of the download. 0.8.2 was the first public version. 0.8.0, never published, has undone and unlocked one real headset, ours, from Linux and from Windows 11. 0.8.1, also never published, never changed the system: from Windows it read the same headset twice and installed a script app over its older version. Before that, 0.7.0, 0.7.1 and 0.7.2 did the same as 0.8.0, one unlock from Windows 11.
 
 ## On real headsets
 
@@ -53,6 +53,10 @@ The changed blocks for apps that were read had the same place and content on eve
 
 ## On the computer only
 
+- **New in 0.8.3.**
+  - *Checking other releases.* The program lists every known block that differs from 0.98.35, not only the first. With **Experimental firmware testing** on, it also compares when the release name is not where 0.98.35 has it, but then never writes.
+  - *Reports say more:* the program's version, the headset's model and release, the system layout, which blocks differ, and why the program stopped. Serial numbers stay out. `phydre doctor` also prints its version.
+  - *The window shows its version* and looks once at GitHub for a newer one when it opens.
 - **New in 0.8.2.** After a miss at request 12, 14 or 15 the program keeps its count of USB questions, as up to 0.8.0. Version 0.8.1 changed the count there. That rule rested on two misses with 27 and a half questions, and two later tries got in with the same count, so nothing supports it any more.
 - **New in 0.8.1.**
   - *A try over the cable has its own count.* What it teaches no longer changes the count for the buttons.
@@ -105,7 +109,7 @@ The changed blocks for apps that were read had the same place and content on eve
 
 ## Not tried at all
 
-- **Version 0.8.2 on any real headset**, when this page was written. The notes of its release say whether it has run on one since.
+- **Version 0.8.3 on any real headset**, when this page was written. The notes of its release say whether it has run on one since.
 - **On Windows with a real headset:** the first setup of a new headset, a restore, installing a native or store app, installing an app from a saved file, a backup of partitions, the pairing help, Windows 10, and the first driver for recovery mode with 0.6.0 or newer. That the question about the cable ends by itself was not seen there. Why Windows held the headset's USB entry until it crashed (0x9F) is not known. With an imitation on Windows 11 most of this worked in earlier versions, see above; saving an app and Windows 10 were not tried there either.
 - **New in 0.6.1, only on the computer:** a connection that ends in nonsense counts as a pulled cable. For a restart this is proven on a real Windows computer, see above. That pairing then waits for the headset to come back worked on Windows 11 in a virtual machine with an imitation headset; on the real one the yes came too late to show it. For a backup only the reading of such packets was tested, not a whole backup.
 - **From 0.5.0, only on imitations, or not certain:** pairing during the first setup, before the unlock; keeping the headset awake during a backup, which works in the virtual machine.

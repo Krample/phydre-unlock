@@ -1810,3 +1810,81 @@ fn round3_restarting_banner_clears_when_headset_returns() {
     b.h.run_steps(4);
     assert!(b.h.query_by_label_contains("The headset is restarting").is_none());
 }
+
+#[test]
+fn experimental_check_compares_blocks_when_build_prop_missing() {
+    let mut b = Bench::new("exp-missing-bp");
+    let home = b.h.state().home.clone();
+    About { trusts: true, release: Some("ml/phaedra_full/phaedra:0.98.20/A4C.220101.01/1:user/release-keys".into()), ..About::load(&home, "G0000M000000", "") }.save(&home);
+    b.cable(|c| {
+        c.release_override = Some("ml/phaedra_full/phaedra:0.98.20/A4C.220101.01/1:user/release-keys".into());
+        c.seen = one(Mode::Lumin, None);
+        // Move/wipe BUILD_PROP and alter two patch blocks so comparison must report both.
+        c.fake.disk.insert(crate::capture::Slot::A.first() + crate::table::BUILD_PROP[0], [0; crate::BS]);
+        c.fake.disk.insert(crate::capture::Slot::A.first() + crate::table::BUILD_PROP[1], [0; crate::BS]);
+        let t = Table::load();
+        c.fake.disk.get_mut(&(crate::capture::Slot::A.first() + t.0[0].block)).unwrap()[0] ^= 0xff;
+        c.fake.disk.get_mut(&(crate::capture::Slot::A.first() + t.0[1].block)).unwrap()[0] ^= 0xff;
+    });
+    b.wait("Unsupported Lumin OS version");
+    b.wait("(unsupported release)");
+    b.click("Help and recovery");
+    b.click("Developer tools");
+    b.wait("Experimental firmware testing");
+    b.click("Allow untested Lumin OS releases");
+    b.h.state_mut().tools = false;
+    b.wait("(untested release)");
+    b.cable(|c| c.seen = one(Mode::Fastboot, None));
+    b.click("Check the headset");
+    b.wait("Headset check failed");
+    b.wait("2 of 15 blocks (13 matched)");
+    assert_eq!(b.headset.0.lock().unwrap().fake.changes, 0);
+}
+
+#[test]
+fn footer_shows_github_version_and_update_indicator() {
+    let mut b = Bench::new("footer-release");
+    b.h.run_steps(4);
+    b.h.get_by_label(&format!("GitHub v{}", env!("CARGO_PKG_VERSION")));
+    b.picture();
+    *b.h.state().latest_release.lock().unwrap() = Some(crate::release::Release::from_version((9, 9, 9)));
+    b.h.run_steps(4);
+    b.h.get_by_label("New release v9.9.9 available on GitHub");
+    b.picture();
+}
+
+#[test]
+fn footer_agent_and_update_badge_never_overlap_log_at_600px() {
+    let (table, disk) = invented();
+    let home = std::env::temp_dir().join(format!("ml1-window-{}-footer-600", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    crate::tests::own_home();
+    let _guard = Folder(home.clone());
+    let fake = Fake::new(disk);
+    let headset = Headset2(Arc::new(Mutex::new(Cabled { fake, seen: vec![], hold: false, silent: false, asked: 0, swap: false, files: Default::default(), no_root: false, helped: false, offered: 0, sleeps: false, freeze: false, release_override: None, restarts: vec![], refused: false })));
+    let apps = Home(vec!["com.magicleap.dcapairing".into()], headset.clone());
+    let ctx = egui::Context::default();
+    let w = Window::new(&ctx, Box::new(headset), Box::new(apps), table, home.clone());
+    *w.latest_release.lock().unwrap() = Some(crate::release::Release::from_version((9, 9, 9)));
+    let mut h = Harness::builder()
+        .with_size([600.0, 500.0])
+        .with_step_dt(0.25)
+        .with_context_setup(slate::install)
+        .with_pixels_per_point(1.5)
+        .with_wait_for_pending_images(false)
+        .build_ui_state(|ui, w: &mut Window| w.show(ui), w);
+    let long_what = "running a very long diagnostic inspection command on the headset";
+    let _turn = crate::turn::take(&home, &crate::turn::Who::Agent("LongAgentName".into()), long_what, Duration::ZERO, &mut |_| true).unwrap();
+    for _ in 0..40 {
+        h.step();
+        if h.query_by_label_contains("LongAgentName").is_some() {
+            break;
+        }
+        sleep(Duration::from_millis(25));
+    }
+    let log_rect = h.get_by_label("Log").rect();
+    let agent_rect = h.get_by_label_contains("LongAgentName").rect();
+    let github_rect = h.get_by_label("New release v9.9.9 available on GitHub").rect();
+    assert!(agent_rect.left() >= log_rect.right(), "agent {agent_rect:?} overlaps Log {log_rect:?}");
+    assert!(github_rect.left() >= agent_rect.right(), "github {github_rect:?} overlaps agent {agent_rect:?}");
+}

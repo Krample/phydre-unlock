@@ -194,6 +194,12 @@ impl<'a> Engine<'a> {
     }
 
     fn advise<T>(&self, r: Res<T>) -> Res<T> {
+        if let Err(e) = &r {
+            if !self.serial.is_empty() && e != STOPPED {
+                // Record the raw reason before advice (which may contain a serial number).
+                let _ = self.note(&format!("stopped: {e}"));
+            }
+        }
         r.map_err(|e| self.advice().map_or(e.clone(), |a| format!("{}. {a}", e.trim_end_matches('.'))))
     }
 
@@ -263,6 +269,13 @@ impl<'a> Engine<'a> {
             io(fs::create_dir_all(self.dir()))?;
             // Sessions of earlier runs keep their numbers.
             self.count = io(fs::read_dir(self.dir()))?.flatten().filter_map(|e| e.file_name().to_str()?.get(..3)?.parse().ok()).max().unwrap_or(0);
+            let _ = self.note(&format!(
+                "Phydre {}, {}, untested releases allowed: {}, --older: {}",
+                env!("CARGO_PKG_VERSION"),
+                std::env::consts::OS,
+                if self.allow_untested { "yes" } else { "no" },
+                if self.older { "yes" } else { "no" },
+            ));
         } else if self.serial != serial {
             // Without the numbers: this one has no records, so a report would not know to hide it.
             self.other = true;
@@ -397,10 +410,12 @@ impl<'a> Engine<'a> {
 
     fn judge(&mut self, all: std::collections::BTreeMap<u32, crate::Page>, list: &[u32], goal: Option<&Goal>) -> Res<View> {
         let notes = capture::verity(&all[&NOTES])?;
-        let mut last = [Slot::A, Slot::B]
-            .into_iter()
-            .map(|slot| System { slot, blocks: list.iter().map(|b| (*b, all[&(slot.first() + b)])).collect() })
-            .filter(|s| s.runs(&notes));
+        let systems: [System; 2] = [Slot::A, Slot::B]
+            .map(|slot| System { slot, blocks: list.iter().map(|b| (*b, all[&(slot.first() + b)])).collect() });
+        for s in &systems {
+            let _ = self.note(&s.layout_summary(s.runs(&notes)));
+        }
+        let mut last = systems.into_iter().filter(|s| s.runs(&notes));
         let system = last.next().ok_or("neither system partition is the one that started last. Start the headset once normally and begin again")?;
         // Both hold the very same system, and the notes only name its signature. A guess could change
         // the one that does not start, or forbid changes while the other one still has some.
@@ -408,11 +423,27 @@ impl<'a> Engine<'a> {
             return Err(BOTH.into());
         }
         drop(last);
-        system.check()?;
-        let release = system.release().ok_or("the release name is not where 0.98.35 has it; this release is not supported. Nothing was changed")?;
+        if let Err(e) = system.check() {
+            // Still log the 15-block comparison for diagnostic reports; never writes.
+            let _ = self.note(&plan::journal_compare(&system, self.table));
+            return Err(e);
+        }
+        let Some(release) = system.release() else {
+            let short = "the release name is not where 0.98.35 has it";
+            let _ = self.note(&format!("{short}, system {}, mode {}, identity {}", system.slot.letter(), notes.mode, system.fingerprint()));
+            let _ = self.note(&plan::journal_compare(&system, self.table));
+            if !self.allow_untested {
+                return Err(format!("{short}; this release is not supported. Nothing was changed"));
+            }
+            let text = plan::compare(&system, self.table);
+            return Err(format!("{short}, so this program only compared it. {text}. Nothing was changed"));
+        };
         self.note(&format!("release {release}, system {}, mode {}, identity {}", system.slot.letter(), notes.mode, system.fingerprint()))?;
         // Also told if it does not fit: then above all.
         self.ui.headset(&self.serial, Some((&release, &system.model().unwrap_or_default())));
+        if !about::fits(&release) || !plan::strangers(&system, self.table).is_empty() {
+            let _ = self.note(&plan::journal_compare(&system, self.table));
+        }
         let prior_release = fs::read_to_string(self.release_file()).ok().is_some_and(|r| r.trim() == release);
         let allow_prior = prior_release && (self.mark().exists() || matches!(goal, Some(Goal::Off(_) | Goal::Undone | Goal::AsShipped)));
         if !(about::fits(&release) || self.older && release.contains(":0.98.30/") || self.allow_untested || allow_prior) {
@@ -451,6 +482,13 @@ impl<'a> Engine<'a> {
 
     /// Name, group, description, state.
     pub fn states(&self, v: &View) -> Res<Vec<(String, String, String, State)>> {
+        let bad = plan::strangers(&v.system, self.table);
+        if bad.len() > 1 {
+            return Err(format!(
+                "{}; those blocks are neither the shipped nor the patched ones. Another release or another tool's change; nothing will be written",
+                plan::compare(&v.system, self.table)
+            ));
+        }
         let kept = self.kept(v.system.slot)?;
         self.table.0.iter().map(|p| Ok((p.name.clone(), p.group.clone(), p.what.clone(), plan::state(&v.system, p, &kept)?))).collect()
     }

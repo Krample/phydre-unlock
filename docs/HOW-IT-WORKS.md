@@ -5,7 +5,7 @@ Magic Leap has shut down the servers that a Magic Leap One needs for its first-t
 Phydre Unlock gets past those walls offline from a single Linux or Windows PC over a USB-C cable, without encryption keys, a firmware dump, a developer account, or a second headset. It builds on prior community work by **EliseZeroTwo** (`tx2hax`) and **Microreal** (`ml1-sideloading-javascripts-mpk`).
 
 > [!NOTE]
-> This page explains the design. Phydre has completed the full unlock on one real headset, six times, the last two times with version `0.8.0`, once from Linux and once from Windows 11. `0.8.2` does the same to a headset; it had not run on one when this page was written. Read [STATUS.md](STATUS.md) for what is proven on hardware versus simulated, and [SAFETY.md](SAFETY.md) for what can go wrong, before trying anything.
+> This page explains the design. Phydre has completed the full unlock on one real headset, six times, the last two times with version `0.8.0`, once from Linux and once from Windows 11. `0.8.3` does the same to a 0.98.35 headset; it had not run on one when this page was written. Read [STATUS.md](STATUS.md) for what is proven on hardware versus simulated, and [SAFETY.md](SAFETY.md) for what can go wrong, before trying anything.
 
 ## Contents
 
@@ -168,7 +168,7 @@ The key observation is that on every 0.98.35 Creator Edition headset we have ins
 
 Because AES operates on 16-byte blocks, `data/patches-0.98.35.txt` can simply say "replace these 16 encrypted bytes with those 16 encrypted bytes" and attach the SHA-256 hash of the entire 4096-byte block before and after. No encryption keys and no Magic Leap binaries live in the repository.
 
-If a headset runs a different build, Phydre normally stops as soon as it checks `ro.build.fingerprint`. That includes the Business Edition (`A4D.220708.01`), which also calls itself `0.98.35` (its update file does not open with Creator Edition keys, and nobody has compared its system partition). Even if experimental firmware testing is enabled, any block whose SHA-256 does not match the expected stock or patched hash is refused untouched.
+If a headset runs a different build, Phydre normally stops as soon as it checks `ro.build.fingerprint`. That includes the Business Edition (`A4D.220708.01`), which also calls itself `0.98.35` (its update file does not open with Creator Edition keys, and nobody has compared its system partition). Before it stops, it compares the known blocks with 0.98.35 and notes the result in `journal.txt`. Even with experimental firmware testing on, it writes nothing if the release name is elsewhere or any block matches neither the stock nor the patched hash.
 
 ---
 
