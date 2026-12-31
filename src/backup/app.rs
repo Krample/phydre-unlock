@@ -128,10 +128,12 @@ pub fn save(t: &mut Talk, app: &str, to: &Path) -> Res<(PathBuf, String)> {
         _ => return Err(format!("unexpected answer: {}", r.trim())),
     };
     if used > MOST {
-        return Err(format!("{app} is too large for this ({}). A backup of the headset holds it too", size(used)));
+        let (free, all) = t.room()?;
+        let backup = if free < all + take::SPARE { take::NO_ROOM } else { "A backup of the headset holds it too" };
+        return Err(format!("{app} is too large to be saved as a file ({}, at most {}). {backup}", size(used), size(MOST)));
     }
     // The headset holds the archive while it is fetched.
-    let (free, need) = (t.room()?.0, used + (200 << 20));
+    let (free, need) = (t.room()?.0, used + take::SPARE);
     if free < need {
         return Err(format!("the headset needs {} of free space to pack this app, but only {} is available", size(need), size(free)));
     }

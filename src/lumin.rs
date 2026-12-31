@@ -1,7 +1,7 @@
 //! What we do with a headset whose Lumin runs: the same for the window and the command line.
-use crate::{files, mldb::{self, Device}, usb::{Headset, Mode, Usb}, Res};
+use crate::{engine::STOPPED, files, mldb::{self, Device}, usb::{Headset, Mode, Usb}, Res};
 use ml1_mpk::{check::{self, App, Level}, roots, sign::{self, Identity}, x509};
-use std::{fs, io::Cursor, path::Path, sync::Mutex, time::Duration};
+use std::{fs, io::Cursor, path::Path, sync::Mutex, time::{Duration, Instant}};
 
 pub trait Lumin: Send {
     /// Makes sure that the headset trusts this computer. The person wearing it may have to agree.
@@ -138,8 +138,8 @@ const IN_SETUP: &str = "Must complete first-time device setup";
 /// Paired, but nothing else works before the pairing help is off.
 pub const HELP_ON: &str = "paired, but Temporary auto-pair mode is still turned on. Turn it off before installing apps or using root access";
 
-/// Pairs and, if wanted, proves the root shell. Says what it is doing.
-pub fn finish(l: &mut dyn Lumin, root: bool, say: &mut dyn FnMut(&str)) -> Res<()> {
+/// Pairs and, if wanted, proves the root shell. Says what it is doing. `stopped` counts while it waits for root.
+pub fn finish(l: &mut dyn Lumin, root: bool, say: &mut dyn FnMut(&str), stopped: &dyn Fn() -> bool) -> Res<()> {
     say("Asking the headset to trust this computer. Put the headset on and accept the prompt if it appears.");
     l.pair()?;
     // Only what answers counts. The refusal during a setup is readable here, not in an upload.
@@ -149,20 +149,45 @@ pub fn finish(l: &mut dyn Lumin, root: bool, say: &mut dyn FnMut(&str)) -> Res<(
         _ => {}
     }
     say("Paired. Checking root access.");
-    let mut last = String::new();
-    // Right after a start the headset is busy, and the channel starts late: together over two minutes.
-    for _ in 0..3 {
-        match l.root("id", 45) {
-            Ok(t) if t.contains("uid=0") => return Ok(()),
-            Ok(t) => last = format!("the headset answered: {}", t.trim()),
-            Err(e) => last = e,
+    let start = Instant::now();
+    let pause = &mut || {
+        // In short pieces, so that a stop does not wait.
+        (0..25).take_while(|_| !stopped()).for_each(|_| std::thread::sleep(Duration::from_millis(if cfg!(test) { 0 } else { 200 })));
+        if cfg!(test) { Duration::from_secs(120) } else { start.elapsed() }
+    };
+    let last = match until_root(l, say, stopped, pause) {
+        Ok(()) => return Ok(()),
+        Err(e) if e == STOPPED => return Err(e),
+        Err(e) => e,
+    };
+    Err(format!("paired and ready for apps, but root access did not respond ({last}). Right after startup this can take up to 2 minutes: keep the headset awake and try again. If it still does not respond, restart the headset once and try again"))
+}
+
+/// Right after a start the headset is busy, and the channel starts late. So three tries, and more until
+/// two minutes are over: the headset can also refuse within a moment, and then three were over after 16
+/// seconds (a user's headset, 2026-12-31). `pause` waits and says how long it all took so far.
+fn until_root(l: &mut dyn Lumin, say: &mut dyn FnMut(&str), stopped: &dyn Fn() -> bool, pause: &mut dyn FnMut() -> Duration) -> Res<()> {
+    for tries in 1.. {
+        if stopped() {
+            return Err(STOPPED.into());
         }
-        say("Root access is not responding yet. Trying again.");
-        if !cfg!(test) {
-            std::thread::sleep(Duration::from_secs(5));
+        let why = match l.root("id", 45) {
+            Ok(t) if t.contains("uid=0") => return Ok(()),
+            Ok(t) => format!("the headset answered: {}", t.trim()),
+            Err(e) => e,
+        };
+        // Waiting helps against none of these.
+        if why.starts_with("USB: ") || why == mldb::NOT_OURS || why == mldb::ONLY_ONE {
+            return Err(why);
+        }
+        if tries == 1 {
+            say("Root access is not responding yet. Right after startup this can take up to 2 minutes. Trying again.");
+        }
+        if pause() >= Duration::from_secs(120) && tries >= 3 {
+            return Err(why);
         }
     }
-    Err(format!("paired and ready for apps, but root access did not respond ({last}). Right after startup this can take up to 2 minutes: keep the headset awake and try again. If it still does not respond, restart the headset once and try again"))
+    unreachable!()
 }
 
 /// The kernel's list of certificates, once taken from a headset's backup. Not needed.
@@ -366,6 +391,59 @@ mod tests {
         assert_eq!(last_unanswered("a\nb\n"), None);
         assert_eq!(last_unanswered(&old), last_unanswered(&format!("{old}more\n")));
         assert_ne!(last_unanswered(&old), last_unanswered(&(old.clone() + &line("30:00.000"))));
+    }
+
+    /// Only its root shell is asked. Gives these answers, the last one again and again.
+    struct Root(Vec<&'static str>, usize);
+    impl Lumin for Root {
+        fn pair(&mut self) -> Res<()> { Ok(()) }
+        fn offer(&mut self) -> Res<()> { Ok(()) }
+        fn packages(&mut self) -> Res<String> { Ok(String::new()) }
+        fn battery(&mut self) -> Res<String> { unreachable!() }
+        fn release(&mut self) -> Res<String> { unreachable!() }
+        fn log(&mut self) -> Res<String> { unreachable!() }
+        fn launch(&mut self, _: &str) -> Res<String> { unreachable!() }
+        fn running(&mut self) -> Res<String> { unreachable!() }
+        fn stop(&mut self, _: &str) -> Res<String> { unreachable!() }
+        fn uninstall(&mut self, _: &str) -> Res<String> { unreachable!() }
+        fn install(&mut self, _: &[u8], _: bool, _: &mut dyn FnMut(u64)) -> Res<String> { unreachable!() }
+        fn had_root(&mut self) -> bool { unreachable!() }
+        fn root(&mut self, _: &str, _: u64) -> Res<String> {
+            let a = self.0[self.1.min(self.0.len() - 1)];
+            self.1 += 1;
+            if a.starts_with("uid") { Ok(a.into()) } else { Err(a.into()) }
+        }
+        fn serial(&mut self) -> Res<String> { unreachable!() }
+        fn pull(&mut self, _: &str) -> Res<Vec<u8>> { unreachable!() }
+        fn push(&mut self, _: &[u8], _: &str) -> Res<()> { unreachable!() }
+        fn restart(&mut self) -> Res<()> { unreachable!() }
+    }
+
+    #[test]
+    fn root_gets_two_minutes_after_a_start() {
+        // Each round takes `step` seconds. The result, how often it was asked, and how often somebody was told.
+        let go = |answers: &[&'static str], step: u64, stop_after: usize| {
+            let (mut l, mut told, mut waited) = (Root(answers.to_vec(), 0), 0, Duration::ZERO);
+            let rounds = std::cell::Cell::new(0);
+            let r = until_root(&mut l, &mut |_| told += 1, &|| rounds.get() >= stop_after, &mut || {
+                rounds.set(rounds.get() + 1);
+                waited += Duration::from_secs(step);
+                waited
+            });
+            (r, l.1, told)
+        };
+        let no = "the headset ended the upload";
+        // As on the user's headset, where three quick refusals were the end.
+        assert_eq!(go(&[no, no, no, no, no, "uid=0(root)"], 5, 99), (Ok(()), 6, 1));
+        assert_eq!(go(&[no], 5, 99), (Err(no.into()), 24, 1));
+        assert_eq!(go(&[no], 50, 99).1, 3, "slow ones as before");
+        assert_eq!(go(&[no], 200, 99).1, 3);
+        for hopeless in ["USB: no headset found", mldb::NOT_OURS, mldb::ONLY_ONE] {
+            assert_eq!(go(&[hopeless], 5, 99), (Err(hopeless.into()), 1, 0));
+        }
+        assert_eq!(go(&[no], 5, 2), (Err(STOPPED.into()), 2, 1));
+        // The same through the door that everybody uses.
+        assert_eq!(finish(&mut Root(vec![no], 0), true, &mut |_| (), &|| true).unwrap_err(), STOPPED);
     }
 
     #[test]

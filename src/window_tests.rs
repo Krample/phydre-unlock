@@ -401,7 +401,7 @@ fn a_new_headset_from_the_first_click_to_an_app() {
     b.cable(|c| c.seen = one(Mode::Lumin, None));
     b.wait("Put the headset on");
     b.wait("Lumin OS 0.98.35");
-    assert_eq!(b.headset.0.lock().unwrap().asked, 0, "not before it trusts us");
+    assert_eq!(b.headset.0.lock().unwrap().asked, 1, "once, right after it began to trust us");
     b.click("I see the home menu");
     // Opting out bypasses the optional step and leaves root access off.
     assert!(!b.h.state().root);
@@ -1448,6 +1448,69 @@ fn a_trusted_headset_needs_no_buttons() {
     assert!(c.fake.disk == before);
 }
 
+/// A headset that trusts this computer names its release, so nobody has to hold buttons for nothing.
+#[test]
+fn a_running_headset_of_another_release_is_refused_before_the_buttons() {
+    let release = "ml/phaedrax_full/phaedra:0.98.36/A4D.220708.04/81:user/release-keys";
+    let mut b = Bench::new("early-release");
+    b.cable(|c| {
+        c.release_override = Some(release.into());
+        c.seen = one(Mode::Lumin, None);
+    });
+    b.wait("G0000M000000");
+    b.h.state_mut().worker.start(Task::Unlock { setup: true, root: false });
+    b.wait("Only 0.98.35 is supported");
+    b.wait("business edition");
+    b.h.get_by_label("Save report…");
+    assert!(b.h.query_by_label("Try again").is_none(), "it cannot help");
+    let s = b.h.state().worker.shown();
+    assert!(s.log.iter().all(|l| !l.text.contains("two buttons")) && s.log.iter().any(|l| l.text.contains(release)));
+    let home = b.h.state().home.clone();
+    assert_eq!(About::load(&home, "G0000M000000", "").release.as_deref(), Some(release), "for the report");
+    // Something half done has to be finished all the same, and testers may compare the blocks.
+    let mark = home.join("G0000M000000").join(files::UNFINISHED);
+    std::fs::write(&mark, "").unwrap();
+    b.h.state_mut().worker.start(Task::Unlock { setup: true, root: false });
+    b.wait("Turn off the headset");
+    b.h.state_mut().worker.stop();
+    b.wait("Do not turn on this headset yet");
+    std::fs::remove_file(&mark).unwrap();
+    b.h.state_mut().worker.set_allow_untested(true);
+    b.h.state_mut().worker.start(Task::Unlock { setup: true, root: false });
+    b.wait("Turn off the headset");
+    b.click("Stop");
+    b.wait("Stopped");
+}
+
+/// A user pressed "Try again" four times while the headset waited in fastboot.
+#[test]
+fn a_failed_connection_shows_when_the_headset_is_not_running() {
+    let mut b = Bench::new("connect-fastboot");
+    b.cable(|c| c.seen = one(Mode::Lumin, None));
+    b.wait("G0000M000000");
+    b.click("Manage apps");
+    b.wait("Put the headset on");
+    b.h.state_mut().root = true;
+    b.cable(|c| c.no_root = true);
+    b.click("I see the home menu");
+    b.wait("Connected, but root access did not respond");
+    b.cable(|c| c.seen = one(Mode::Fastboot, None));
+    b.pause(6.5);
+    b.wait("Start the headset");
+    assert!(b.h.query_by_label("Try again").is_none());
+    b.cable(|c| c.seen = one(Mode::Lumin, None));
+    b.wait("Put the headset on");
+    // Without a question in the headset the pairing help stays within reach.
+    b.cable(|c| c.silent = true);
+    b.click("I see the home menu");
+    b.wait("No prompt in the headset?");
+    b.cable(|c| c.seen = one(Mode::Fastboot, None));
+    b.wait("Headset in fastboot");
+    b.pause(6.5);
+    assert!(b.h.state().dark.is_some(), "it was seen");
+    b.h.get_by_label("Enable auto-pair mode");
+}
+
 #[test]
 fn round1_unsupported_os_blocks_setup_only() {
     let mut b = Bench::new("r1-unsupported-os");
@@ -1567,17 +1630,30 @@ fn round2_hold_timer_and_live_output_console() {
     b.wait("Session log");
     b.wait("Headset setup started");
     // Optional 15-second hold timer counts down and cues release.
+    // First it leaves time to put the mouse down (issue #2).
     b.click("Start 15s hold timer");
+    b.wait("Start holding both buttons in 5…");
+    b.picture();
+    b.click("Reset");
+    b.click("Start 15s hold timer");
+    b.pause(3.5);
+    b.wait("Start holding both buttons in");
+    assert!(b.h.query_by_label_contains("Keep holding…").is_none());
+    b.pause(1.6);
+    b.wait("Now! Hold both buttons…");
+    b.pause(2.0);
     b.wait("Keep holding…");
     b.picture();
-    b.pause(15.5);
+    b.pause(13.5);
     b.wait("15 seconds! Let go of both buttons now.");
     b.picture();
     b.click("Hide session log");
     b.h.run_steps(4);
     assert!(b.h.query_by_label("Session log").is_none());
+    // The next try begins without the old timer.
     b.click("Stop");
     b.wait("Stopped");
+    assert!(b.h.state().hold_timer.is_none());
 }
 
 #[test]

@@ -1358,3 +1358,18 @@ fn messages_need_no_other_file() {
         }
     }
 }
+
+/// A miss leaves no file, so the next start of the program began with its number again.
+#[test]
+fn tries_keep_counting_after_misses() {
+    use crate::engine::last_try;
+    assert_eq!(last_try("1 012 read: ready for the next\n2 Phydre 0.8.3, linux\n3 016 read: missed, why\n4 013 change: program 00\nblock 409203 MXS-1\n5 layout a: x\n"), Some(16));
+    assert_eq!(last_try("5 agreed\n  block 154063   MXS-2 patched: /x\n"), None);
+    let b = Bench::new("numbers", invented().0, invented().1);
+    let dir = b.home.join("G0000M000000");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("journal.txt"), "1798743764 016 read: missed, mark 4 of 10\n").unwrap();
+    b.with(&mut Person::default(), |e| e.look().map(|_| ())).unwrap();
+    assert!(fs::read_to_string(dir.join("journal.txt")).unwrap().contains(" 017 read: program "));
+    assert!(dir.join("017-read.bin").exists());
+}

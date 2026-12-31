@@ -38,6 +38,8 @@ pub struct Fake {
     /// How often it was asked for many partitions at once.
     pub batches: usize,
     pub sleepy: bool,
+    /// Used and free kB on /data, and the kB of each app.
+    pub room: (u64, u64, u64),
     out: BTreeMap<String, Vec<u8>>,
     drop: BTreeMap<String, Vec<u8>>,
     work: BTreeMap<String, Vec<u8>>,
@@ -89,6 +91,7 @@ impl Default for Fake {
             holds: 0,
             batches: 0,
             sleepy: false,
+            room: (1000, 90_000_000, 8),
             out: BTreeMap::new(),
             drop: BTreeMap::new(),
             work: BTreeMap::new(),
@@ -264,9 +267,9 @@ impl Fake {
             self.holds += 1;
             if self.sleepy { String::new() } else { "HELD\n".into() }
         } else if let Some(app) = between(c, "if [ -f /", "/manifest.xml ]") {
-            if self.files.contains_key(&format!("{app}/manifest.xml")) { format!("8\t/{app}\n") } else { "NONE\n".into() }
+            if self.files.contains_key(&format!("{app}/manifest.xml")) { format!("{}\t/{app}\n", self.room.2) } else { "NONE\n".into() }
         } else if c.starts_with("df -k /data") {
-            "/dev/block/dm-0 100000000 1000 90000000 1% /data\n".into()
+            format!("/dev/block/dm-0 100000000 {} {} 1% /data\n", self.room.0, self.room.1)
         } else if c.contains("echo STARTED") && c.contains("ud.sh") || c.contains(">$u.sh <<'END'") {
             self.pack(between(c, " w='", "'").unwrap());
             "STARTED\n".into()
@@ -546,6 +549,29 @@ fn there_and_back() {
     let mut want = changed;
     want.insert("data/app/list".into(), b.fake.files["data/app/list"].clone());
     assert_eq!(b.fake.files, want);
+}
+
+/// What a user met with 82.5 GB of apps: the advice must not cost anybody an app.
+#[test]
+fn a_full_headset_gets_honest_advice() {
+    crate::tests::own_home();
+    let mut b = Bench::new("full");
+    b.fake.room = (80_500_000, 24_600_000, 1_300_000);
+    let e = b.take(Extra::Nothing).unwrap_err();
+    assert!(e.contains("82.6 GB") && e.contains("25.2 GB") && e.contains("Do not remove an app that you cannot get again"), "{e}");
+    let to = std::env::temp_dir().join(format!("ml1-full-{}", std::process::id()));
+    let save = |b: &mut Bench| {
+        let serial = b.fake.serial.clone();
+        app::save(&mut Talk::new(&mut b.fake, &mut b.eyes, serial), crate::lumin::FIRST, &to).unwrap_err()
+    };
+    let any = b.fake.files.values().find(|f| f.body.is_some()).unwrap().clone();
+    b.fake.files.insert(format!("data/app/{}/manifest.xml", crate::lumin::FIRST), any);
+    let e = save(&mut b);
+    assert!(e.contains("too large") && e.contains("A backup is not possible") && !e.contains("holds it too"), "{e}");
+    b.fake.room.0 = 2_000_000;
+    let e = save(&mut b);
+    assert!(e.contains("A backup of the headset holds it too"), "{e}");
+    assert!(!to.exists(), "nothing was made here");
 }
 
 /// The copy is the installed app, passes the check of an install, and the headset stays as it was.

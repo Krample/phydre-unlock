@@ -52,6 +52,7 @@ pub struct Window {
     root_consent: bool,
     log_notice: String,
     /// Optional user-started 15-second hold timer on button-hold screens.
+    /// When the 15 seconds begin. A few seconds ahead of the click, see [`LEAD`].
     hold_timer: Option<f64>,
     /// Live under-the-hood console toggle during running tasks (default hidden).
     show_console: bool,
@@ -719,6 +720,7 @@ impl Window {
             None => {}
         }
         if let Some(t) = help_need {
+            self.hold_timer = None;
             // The worker is busy with the unlock, so this runs beside it. Keep Stop and Session log reachable.
             let (title, text) = words::need(Need::Help(t));
             callout(ui, Badge::Warning, title, |ui| {
@@ -777,15 +779,21 @@ impl Window {
                     match self.hold_timer {
                         None => {
                             if ui.button("Start 15s hold timer").clicked() {
-                                self.hold_timer = Some(now);
+                                self.hold_timer = Some(now + LEAD);
                             }
-                            ui.weak("Optional: click when you start holding both buttons");
+                            ui.weak("Optional: 5 seconds to get ready first");
                         }
                         Some(started) => {
-                            let elapsed = (now - started).max(0.0);
-                            if elapsed < 15.0 {
+                            let elapsed = now - started;
+                            if elapsed < 0.0 {
+                                let left = (-elapsed).ceil() as u32;
+                                ui.label(slate::bold(&format!("Pick up the Lightpack. Start holding both buttons in {left}…"), 15.5).color(WAIT_TEXT));
+                                ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+                            } else if elapsed < 15.0 {
                                 let left = (15.0 - elapsed).ceil() as u32;
-                                ui.label(slate::bold(&format!("Keep holding… {left}s left"), 15.5).color(ACCENT));
+                                // The change of words is the signal to begin.
+                                let word = if elapsed < 2.0 { "Now! Hold both buttons…" } else { "Keep holding…" };
+                                ui.label(slate::bold(&format!("{word} {left}s left"), 15.5).color(ACCENT));
                                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
                             } else {
                                 ui.label(slate::bold("15 seconds! Let go of both buttons now.", 15.5).color(GOOD));
@@ -896,7 +904,10 @@ impl Window {
         if copies(Some(t)) {
             return self.copied(ui, nav, s, t, r);
         }
+        self.hold_timer = None;
         let failed = matches!(r, Err(e) if !e.starts_with(STOPPED));
+        // An unfinished change always needs another try.
+        let hopeless = matches!(r, Err(e) if e.contains(about::FINAL) && !e.contains(DO_NOT_START));
         match r {
             Ok(text) if matches!(t, Task::Status) => {
                 ui.label(big("System changes"));
@@ -933,7 +944,7 @@ impl Window {
                 callout(ui, Badge::Error, failure(t), |ui| {
                     ui.label(RichText::new(sentence(e)).size(15.5));
                 });
-                ui.label("Click Try again to resume, or save a diagnostic report.");
+                ui.label(if hopeless { "Save a diagnostic report if you want to share what was found." } else { "Click Try again to resume, or save a diagnostic report." });
             }
         }
         if failed && !self.note.is_empty() {
@@ -951,11 +962,11 @@ impl Window {
             if matches!(t, Task::PairingHelp(_)) && r.is_ok() && main_button(ui, "Connect", true) {
                 return self.go(Page::Connect);
             }
-            if r.is_err() && main_button(ui, "Try again", true) {
+            if r.is_err() && !hopeless && main_button(ui, "Try again", true) {
                 self.note.clear();
                 self.worker.start(t.clone());
             }
-            if failed && button(ui, "Save report…") {
+            if hopeless && main_button(ui, "Save report…", true) || failed && !hopeless && button(ui, "Save report…") {
                 self.save_report(s);
             }
             if back(ui, "Home") {
@@ -1001,6 +1012,9 @@ impl Window {
                 self.ready_serial = s.about.as_ref().map(|a| a.serial.clone());
                 return self.go(Page::Ready);
             }
+            // It is not running, so "Try again" could only fail again. The page below says what to do,
+            // also when a change is not finished. The way to the pairing help stays: that starts here too.
+            Some((Task::Finish(_), Err(e))) if dark && e != crate::mldb::NO_TRUST => self.worker.clear(),
             Some((Task::Finish(_), Err(e))) => {
                 let e = e.clone();
                 return self.not_connected(ui, nav, s, &e);
@@ -2188,6 +2202,9 @@ fn details(ui: &mut Ui, a: &About, experimental: bool) {
 const CONFIRM_DELAY: f64 = 0.8;
 /// Brief delay after a page/plan/busy transition so a double-click cannot hit the next screen's nav button.
 const NAV_GUARD: f64 = 0.45;
+
+/// Seconds between the click on the timer and "now": both hands are needed for the buttons.
+const LEAD: f64 = 5.0;
 
 fn needs_root(e: &str) -> bool {
     e.contains("root access") || e.contains("root shell") || e.contains("root channel")

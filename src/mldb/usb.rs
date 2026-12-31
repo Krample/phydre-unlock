@@ -1,5 +1,6 @@
 //! The USB side: finds the headset and claims its bridge interface.
 use super::{link::Link, refuse, Error, Res, Transport};
+use crate::usb::{Mode, IDS};
 use rsa::RsaPrivateKey;
 use rusb::{Device, DeviceHandle, Direction, GlobalContext, TransferType};
 use std::{io, time::Duration};
@@ -85,12 +86,38 @@ pub fn once(key: &RsaPrivateKey, ask: Option<u64>) -> Res<Link<Usb>> {
     })
 }
 
+/// Headsets on the cable that do not run Lumin. Only looks at the list, and opens nothing.
+fn other_modes() -> Vec<Mode> {
+    let Ok(all) = rusb::devices() else { return vec![] };
+    let mode = |d: Device<GlobalContext>| {
+        let x = d.device_descriptor().ok()?;
+        IDS.iter().find(|i| (i.0, i.1) == (x.vendor_id(), x.product_id())).map(|i| i.2)
+    };
+    all.iter().filter_map(mode).filter(|m| *m != Mode::Lumin).collect()
+}
+
+/// `unfinished`: a change of some headset may be half done. In recovery mode there is no number to
+/// tell which one, so then nobody is told to start this one.
+pub fn absent(others: &[Mode], unfinished: bool) -> String {
+    let what = match others {
+        [] => return "no headset found; is it awake and the cable in?".into(),
+        [Mode::Fastboot, ..] => "the headset is in fastboot mode, so it is not running",
+        _ => "the headset is in recovery mode with a dark display, so it is not running",
+    };
+    let then = match others {
+        _ if unfinished => crate::engine::DO_NOT_START,
+        [Mode::Fastboot, ..] => "To start it, hold Power for 15 seconds, then press Power once briefly, and wait for the home menu",
+        _ => "Check it first, with \"Check the headset\" under Help and recovery or with \"phydre status\": that says whether it may be started",
+    };
+    format!("{what}. {then}")
+}
+
 fn sign_on(key: &RsaPrivateKey, ask: Option<u64>) -> Res<Link<Usb>> {
     let found = devices()?;
     let device = match &found[..] {
         [one] => one,
-        [] => return Err(io::Error::new(io::ErrorKind::NotFound, "no headset found; is it awake and the cable in?").into()),
-        _ => return refuse("connect only one headset"),
+        [] => return Err(io::Error::new(io::ErrorKind::NotFound, absent(&other_modes(), crate::files::unfinished(&crate::files::records()).is_some())).into()),
+        _ => return refuse(super::ONLY_ONE),
     };
     let mut link = Link::new(claim(device, ask.is_some())?);
     link.patience = ask.unwrap_or(link.patience);

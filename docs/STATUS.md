@@ -1,10 +1,10 @@
 # What is proven, and what is not
 
-State: 31 December 2026, version 0.8.3. It does to a 0.98.35 headset what 0.8.0 did. 0.8.3 itself had not run on a headset when this page was written; the notes of its release say whether it has since, because this page is part of the download. 0.8.2 was the first public version. 0.8.0, never published, has undone and unlocked one real headset, ours, from Linux and from Windows 11. 0.8.1, also never published, never changed the system: from Windows it read the same headset twice and installed a script app over its older version. Before that, 0.7.0, 0.7.1 and 0.7.2 did the same as 0.8.0, one unlock from Windows 11.
+State: 31 December 2026, version 0.8.3. It does to a 0.98.35 headset what 0.8.0 did. 0.8.3 itself has only read headsets so far, two of a user with other releases, and changed none. 0.8.2 was the first public version; with it a user unlocked two headsets on Windows 10. 0.8.0, never published, has undone and unlocked one real headset, ours, from Linux and from Windows 11. 0.8.1, also never published, never changed the system: from Windows it read the same headset twice and installed a script app over its older version. Before that, 0.7.0, 0.7.1 and 0.7.2 did the same as 0.8.0, one unlock from Windows 11.
 
 ## On real headsets
 
-Six headsets were changed with these patches. Five with other tools: four by the author of the kit that came before this program, from their records, and one by us. The sixth, ours and factory-new, with this program.
+Six headsets were changed with these patches. Five with other tools: four by the author of the kit that came before this program, from their records, and one by us. The sixth, ours and factory-new, with this program. Two more, of a user, were changed with this program 0.8.2; we know them only from the report. Where this page counts to six, they are not in it.
 
 | Step | Proven on |
 |---|---|
@@ -47,12 +47,20 @@ Six headsets were changed with these patches. Five with other tools: four by the
 | **This program, 0.8.0, on a real Windows 11 computer:** backup, `check-system`, saving and installing a script app, `undo`, the unlock with root | The same headset and evening, with GitHub's files. `check-system` in 113 seconds, one script app saved in 73 seconds (the file was checked, not installed), a backup of 609 MB in 3 minutes 40 seconds with all checksums right, **the first undo from a real Windows**, in the window, and the unlock with root on the command line, 22 blocks each, exactly the lists. A store app and another developer's app stayed and opened after the undo. A script app that was not there was installed and opened. The computer was still trusted. It found the headset after the unlock without a new plug, and with the cable out Windows let go of it at once: the leftover entry of 29 December did not come back |
 | **The same evening on Windows: four misses** | A try over the cable missed with 28 questions, the number that had worked with the buttons there. The program went to 24 and a half, which missed, then to 27 and a half; two more tries missed with that, both at request 14. With the number put back to 28 by hand the next try, by the buttons, got in. We first thought that 27 and a half can never get in there. It can, see the next row, so the last two were most likely ordinary bad luck |
 | **This program, 0.8.1, never published, on the same Windows computer:** `status`, and a script app installed over its older version | The same headset, that night. `status` got in at the first try both times, once over the cable and once by the buttons, both with 27 and a half questions. It read the 11 blocks of the unlock and nothing half done. Nothing was written to the system. The first `battery` after a start stopped with "USB: Pipe error"; the next ones worked. Why is not known |
+| **This program, 0.8.2, on two headsets of one user, on Windows 10** (21H2) | From the report they sent, 31 December. Unlock with root on both, 22 blocks and the byte each, all confirmed; in at the second try, and at the first. Both started normally. The first one, on system A, paired at once and its root shell answered. **The second one runs system B**, the first such 0.98.35 headset; it turned the pairing down without a question, then paired with the help of temporary auto-pair mode, switched on and off again. Its root shell did not answer 41 and 10 seconds after a start, with only 16 seconds of trying. Later it answered on one of the two; the report does not say which. 16 apps were saved as files; whether they can be installed again is not known. A backup was not possible: 82.5 GB of data and 25.2 GB free |
+| **This program, 0.8.3, on two headsets with other releases**, on Linux | From another user's report, 31 December. Only read, and refused, as it should be. One runs 0.98.36, build A4D.220708.04, of the business edition: its signed table has the same layout, and 5 of the 15 compared blocks are those of 0.98.35 (ROOT-4, LS-1, EXP-1, OOBE-1, NAT-3). The other one has the same layout too, but no block in common, and its release is not known. The way in worked at 9 of 22 tries |
 | 0.98.30 (`--older`) | One headset, on system B. It took the changes for apps. Those for root were never tried there |
 
 The changed blocks for apps that were read had the same place and content on every 0.98.35 system: these headsets and one more whose image we have. The blocks for root were compared on two.
 
 ## On the computer only
 
+- **New since 0.8.3, not released yet.**
+  - *The way in:* if the first request already fails, the program could take a count of USB questions that is two places too small for one that is seven too large. It then went the wrong way: a user on Linux came from 20 questions to 16 and a half and lost four tries. Found in their report, repeated with the model of the chip, never tried on a headset.
+  - *Another release is refused before the buttons,* if the running headset trusts this computer and names its release. Whether a headset answers that during its first setup is not known; if not, the setup reads it later, as before.
+  - *Root access gets two minutes* after a start, also if the headset refuses at once.
+  - *Apps with a number in their name,* such as `com.arvizio.mrsimmerse.4.0`, can be saved, started, stopped and removed.
+  - *Better advice:* when the headset is too full for a backup; when it refuses the pairing at once; when it waits in fastboot instead of running; and when trying again cannot help. The timer for the two buttons first leaves five seconds to pick up the Lightpack.
 - **New in 0.8.3.**
   - *Checking other releases.* The program lists every known block that differs from 0.98.35, not only the first. With **Experimental firmware testing** on, it also compares when the release name is not where 0.98.35 has it, but then never writes.
   - *Reports say more:* the program's version, the headset's model and release, the system layout, which blocks differ, and why the program stopped. Serial numbers stay out. `phydre doctor` also prints its version.
@@ -109,8 +117,8 @@ The changed blocks for apps that were read had the same place and content on eve
 
 ## Not tried at all
 
-- **Version 0.8.3 on any real headset**, when this page was written. The notes of its release say whether it has run on one since.
-- **On Windows with a real headset:** the first setup of a new headset, a restore, installing a native or store app, installing an app from a saved file, a backup of partitions, the pairing help, Windows 10, and the first driver for recovery mode with 0.6.0 or newer. That the question about the cable ends by itself was not seen there. Why Windows held the headset's USB entry until it crashed (0x9F) is not known. With an imitation on Windows 11 most of this worked in earlier versions, see above; saving an app and Windows 10 were not tried there either.
+- **A change with version 0.8.3 on any real headset.** It has only read two.
+- **On Windows with a real headset:** the first setup of a new headset, a restore, installing a native or store app, installing an app from a saved file, and a backup of partitions. That the question about the cable ends by itself was not seen there. Why Windows held the headset's USB entry until it crashed (0x9F) is not known. With an imitation on Windows 11 most of this worked in earlier versions, see above.
 - **New in 0.6.1, only on the computer:** a connection that ends in nonsense counts as a pulled cable. For a restart this is proven on a real Windows computer, see above. That pairing then waits for the headset to come back worked on Windows 11 in a virtual machine with an imitation headset; on the real one the yes came too late to show it. For a backup only the reading of such packets was tested, not a whole backup.
 - **From 0.5.0, only on imitations, or not certain:** pairing during the first setup, before the unlock; keeping the headset awake during a backup, which works in the virtual machine.
 
@@ -121,7 +129,8 @@ The changed blocks for apps that were read had the same place and content on eve
 - A restore of many files, or of everything after a reset, on any headset. Only single files were ever put back on a real one.
 - `undo` on a second real headset; `undo --as-shipped` since 0.7.2 on any. On copies of the whole saved system partition of both our headsets, one unlocked by this program and one by older tools, the undo leaves every one of its 2,064,436 signed blocks and all correction data exactly as Magic Leap signed them; a separate program checked that against their signature. One store app and one native app stayed after an undo; others were not tried.
 - A factory reset after the unlock. **Do not do it**: we do not know whether the root shell comes back.
-- 0.98.35 on system B (ours used A), other releases, and developer models.
-- The business edition (build A4D.220708.01, also called 0.98.35). We have its update file, but it does not open with the keys of the Creator Edition, so nobody has compared its system. The program stops there and changes nothing; with untested releases allowed, too, unless every block is one that it knows.
+- The root shell of a 0.98.35 headset on system B, as far as we know for certain, other releases, and developer models.
+- **A backup of a headset that is more than about half full.** It is not possible: the headset packs all its data on its own storage first. An app of more than about 940 MB cannot be saved as a file either, so on such a headset there is no way yet to keep it.
+- The business edition (build A4D.220708.01, also called 0.98.35). We have its update file, but it does not open with the keys of the Creator Edition, so nobody has compared its system. The program stops there and changes nothing; with untested releases allowed, too, unless every block is one that it knows. On a 0.98.36 of that edition 10 of 15 blocks differ, see above.
 
 If you use it, please report how it went with "Save diagnostic report…", which leaves out your serial number: how far the headset came before, the number of misses, and whether the pairing question appeared.

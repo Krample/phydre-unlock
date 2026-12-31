@@ -490,6 +490,24 @@ impl Work {
         self.face.change(|s| s.about = Some(a));
     }
 
+    /// A running headset that trusts us tells its release. That saves the way in, with all its
+    /// misses, to somebody whose headset does not fit. If it says nothing, the setup reads it later.
+    fn fits(&mut self) -> Res<()> {
+        let (Some(mut a), Ok(release)) = (self.running(), self.lumin.release()) else { return Ok(()) };
+        if about::version(&release).is_none() || !self.still(&a) {
+            return Ok(());
+        }
+        self.face.say(format!("The headset says that it runs {release}."));
+        a.release = Some(release.clone());
+        a.save(&self.home);
+        self.face.change(|s| s.about = Some(a));
+        // What is half done has to be finished, whatever the release.
+        if about::fits(&release) || self.allow_untested.load(Ordering::Relaxed) || self.open().is_some() {
+            return Ok(());
+        }
+        Err(about::refusal(&release))
+    }
+
     fn list(&mut self) -> Res<()> {
         let apps = lumin::names(&self.lumin.packages()?);
         let serial = self.lumin.serial().ok().filter(|s| about::usable(s));
@@ -534,7 +552,7 @@ impl Work {
             return Err("the headset changed. Go back and check the connected headset before trying again".into());
         }
         let face = &self.face;
-        lumin::finish(&mut *self.lumin, true, &mut |t| face.say(t.into()))?;
+        lumin::finish(&mut *self.lumin, true, &mut |t| face.say(t.into()), &|| face.stop.load(Ordering::Relaxed))?;
         let here = self.running().filter(|a| a.serial == serial);
         let shown = here.is_some();
         let about = About { trusts: true, root: Some(true), ..here.unwrap_or_else(|| About::load(&self.home, &serial, "")) };
@@ -582,6 +600,9 @@ impl Work {
                     self.face.say("Introducing this computer to the headset while its first setup is open.".into());
                     let r = self.lumin.offer();
                     self.face.say(if r.is_ok() { "The headset trusts this computer." } else { "Not trusted yet. That comes after the setup." }.into());
+                    if r.is_ok() {
+                        self.fits()?;
+                    }
                 }
                 let g = unlock_goal(*setup, *root);
                 self.engine(&g, |e| e.bring(&g)).map(|new| if new { words::UNLOCKED } else { words::ALREADY }.into())
@@ -603,7 +624,7 @@ impl Work {
             Task::AllowUsb => driver::allow().map(|_| "USB access is now enabled. If the headset still isn't detected, unplug and reconnect the cable.".into()),
             Task::Finish(root) => {
                 let face = &self.face;
-                lumin::finish(&mut *self.lumin, *root, &mut |t| face.say(t.into()))?;
+                lumin::finish(&mut *self.lumin, *root, &mut |t| face.say(t.into()), &|| face.stop.load(Ordering::Relaxed))?;
                 self.list()?;
                 self.ask(*root);
                 Ok(if *root { "The headset trusts this computer and root access is ready." } else { "The headset trusts this computer." }.into())

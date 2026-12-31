@@ -64,7 +64,7 @@ It must be worn or otherwise awake, at its home menu, and the only headset on th
 | `phydre root "id"` | See below |
 | `phydre check-system` | Reads the whole system in a few minutes and changes nothing. Says whether anything besides the unlock changed it. Worth it before the person runs `undo`: if it names something else, they must not use `undo --as-shipped` |
 | Before `undo` | Tell the person that the headset then deletes the script apps that Phydre signed, such as Desk Timer, and everything saved in them, at its next start. `phydre backup` first. A plain `undo` keeps changed system blocks allowed. `--as-shipped` forbids them again: only after a clean `check-system`, or the headset can restart endlessly |
-| `phydre backup` | Data and calibration, about five minutes for each GB. `--startup` adds about 500 MB, `--images` about 18 GB and an hour |
+| `phydre backup` | Data and calibration, about five minutes for each GB. `--startup` adds about 500 MB, `--images` about 18 GB and an hour. The headset must be less than about half full. If it is not, never suggest removing an app that may not be available any more: offer `save-app`, up to about 940 MB each |
 
 **Root commands.** The headset looks for one every ten seconds, so each takes up to that long: put several steps into one command. At most 8192 bytes, and an answer within 90 seconds. "No answer" does not mean that it did not run. The shell is Android's `sh` with toybox. Without the root shell every root command and every backup fails; `phydre finish --root` shows whether it is there.
 
