@@ -67,7 +67,7 @@ phydre first-app
 | The changes for apps | Six headsets, one of them with this program |
 | Past the setup screen | Two headsets, both factory-new, one of them with this program |
 | The root shell | Two headsets |
-| Version 0.8.0. 0.8.2 does the same to the headset; it had not run on one when this page was written | One headset that was set up already, from Linux and from Windows 11: undo, unlock with root, saving and installing a script app |
+| Version 0.8.0. 0.8.3 does the same to a 0.98.35 headset; it had not run on one when this page was written | One headset that was set up already, from Linux and from Windows 11: undo, unlock with root, saving and installing a script app |
 | The two buttons only once: the headset goes back into recovery mode by itself | Our second headset, at each unlock and undo since: it read and changed over one connection. That it also goes back into recovery mode by itself was seen on another owner's headset, with other programs |
 | It starts by itself after the change | Ours, after the unlock. The computer found it on the cable only after the cable was plugged in again |
 | This program, the whole way on this page | One headset, from Linux. From Windows 11 the unlock with root on the same headset, twice, each time after an undo; the first pages of a new headset and auto-pair mode only on the computer |

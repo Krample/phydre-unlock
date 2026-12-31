@@ -86,6 +86,8 @@ jobs:
             echo '```'
             echo "The file \`libusb1-sys-….crate\` is the source of libusb, which is inside the programs (LGPL)."
           } > release-notes.md
+          # Keep `--title "Phydre Unlock $GITHUB_REF_NAME"`: `src/release.rs` checks this title
+          # in `releases.atom` to distinguish published releases from plain tags or unpublished drafts.
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \

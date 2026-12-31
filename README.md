@@ -1,6 +1,6 @@
 # Phydre Unlock
 
-![Version](https://img.shields.io/badge/version-0.8.2-blue)
+![Version](https://img.shields.io/badge/version-0.8.3-blue)
 ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 ![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20x86__64-lightgrey)
 ![Target](https://img.shields.io/badge/Lumin%20OS-0.98.35-orange)
@@ -17,7 +17,7 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 > **Read before using.** Phydre Unlock modifies the headset's system partition through its Tegra X2 recovery mode, and Magic Leap no longer repairs these headsets.
 > - The underlying patches have run on **6 real headsets** (app patches on 6, OOBE setup bypass on 2 factory-new units, root shell on 2).
 > - **Phydre Unlock itself has unlocked 1 real headset so far**, six times: four times from Linux, first when it was factory-new and then after an undo, and twice from one Windows 11 computer, each time after an undo.
-> - **`0.8.2` is the first public version.** It does to the headset what `0.8.0` did, which was never published and ran on that one headset from Linux and from Windows 11: undo, a new unlock with root, installing an app, and a backup. `0.8.1`, also never published, never changed the system: from Windows it read that headset twice and installed a script app over its older version. When this page was written, `0.8.2` itself had not run on a headset yet; the release notes say whether it has since. `undo --as-shipped` and a headset on system B ran only on the computer.
+> - **`0.8.2` was the first public version.** `0.8.3` does to a 0.98.35 headset what `0.8.0` did, which was never published and ran on that one headset from Linux and from Windows 11: undo, a new unlock with root, installing an app, and a backup. `0.8.1`, also never published, never changed the system: from Windows it read that headset twice and installed a script app over its older version. When this page was written, `0.8.3` itself had not run on a headset yet; the release notes say whether it has since. `undo --as-shipped` and a headset on system B ran only on the computer.
 > - **After an undo the headset deletes the script apps that Phydre signed, and their data.** Make a backup first.
 > - **Windows is less tested than Linux.** It ran on one Windows 11 computer. The first setup of a new headset, auto-pair mode and a restore have never run from Windows on a real headset. Windows hung and crashed once while restarting after an unlock with an earlier version. The headset was fine. The crash file names the headset's own USB entry, held by Windows' USB driver WinUSB; why it was held is not known. Save your open work before you begin.
 > - See [docs/STATUS.md](docs/STATUS.md) for the exact testing record and [docs/SAFETY.md](docs/SAFETY.md) before starting. Use only on a headset you own and can afford to lose.
@@ -27,7 +27,7 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 ## Support & Progress
 
 > [!NOTE]
-> **Compatibility & Verification Matrix (`v0.8.2`)** · Detailed hardware log in [docs/STATUS.md](docs/STATUS.md). "Proven" means that it worked on a real headset, with this version or an earlier one.
+> **Compatibility & Verification Matrix (`v0.8.3`)** · Detailed hardware log in [docs/STATUS.md](docs/STATUS.md). "Proven" means that it worked on a real headset, with this version or an earlier one.
 >
 > #### Lumin OS Firmware Support
 > | Lumin OS Version | Unlock & Apps | Root & Backup | Status |
@@ -41,7 +41,7 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 > | **0.93.0** | ⬜ Untested | ⬜ Untested | Never tried on a headset. Blocked by default; Phydre has no patch table for it. |
 > | **0.91.0** | ⬜ Untested | ⬜ Untested | Never tried on a headset. Blocked by default; Phydre has no patch table for it. |
 > | **0.15.0** (factory test build, 2018) | ⬜ Untested | ⬜ Untested | Never tried on a headset. Blocked by default; Phydre has no patch table for it. |
-> | **Other Lumin OS releases** | 🧪 Opt-in | 🧪 Opt-in | Never tried. Blocked by default. Community testers can skip the version check in the window, under **Developer tools > Experimental firmware testing**. Phydre still compares every block that it knows with 0.98.35 and writes nothing if one differs, which is likely on most releases. |
+> | **Other Lumin OS releases** | 🧪 Opt-in | 🧪 Opt-in | Never tried. Blocked by default. Community testers can turn on **Developer tools > Experimental firmware testing**, then run **Help and recovery > Check the headset**, which only reads. Phydre writes nothing if the release name is elsewhere or any known block differs from 0.98.35, which is likely on most releases. |
 > | **Developer prototypes** | ❌ Unsupported | ❌ Unsupported | Retail Magic Leap One / Creator Edition only. |
 >
 > #### Supported Host Platforms (What to Run Phydre On)
@@ -161,6 +161,8 @@ An undo leaves changed system blocks *allowed*, so the headset also starts if an
 ### Activity Log
 
 Expand **Log** at the bottom of the window to inspect timestamped events, or click **Copy log** / **Save log…**. **Help and recovery > Save diagnostic report…** exports a fuller report with serial numbers stripped automatically. Still review files for private data before sharing.
+
+When the window opens, it asks GitHub once whether a newer version is out, and shows it at the bottom right. It sends nothing about you or your headset. To turn this off, set `PHYDRE_NO_UPDATE_CHECK=1`.
 
 ---
 

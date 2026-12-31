@@ -1173,6 +1173,166 @@ fn interrupted_untested_release_can_resume_and_undo_after_restart() {
     }).unwrap());
 }
 
+/// Experimental mode with missing BUILD_PROP compares all blocks and logs them, but never writes.
+#[test]
+fn allow_untested_missing_build_prop_compares_without_writing() {
+    for slot in [Slot::A, Slot::B] {
+        let (t, mut d) = invented();
+        if slot == Slot::B {
+            let n = notes(&d, Slot::B, 2);
+            d.insert(NOTES, n);
+        }
+        d.insert(slot.first() + table::BUILD_PROP[0], [0; BS]);
+        d.insert(slot.first() + table::BUILD_PROP[1], [0; BS]);
+
+        // 1. Toggle off: original error, 0 writes, journal still records layout + comparison + failure.
+        let b_off = Bench::new("missing-bp-off", invented().0, d.clone());
+        let err = b_off.with(&mut Person::default(), |e| e.look().err().unwrap());
+        assert!(err.contains("not where 0.98.35 has it; this release is not supported"), "{err}");
+        assert_eq!(b_off.fake.borrow().changes, 0);
+        let j_off = fs::read_to_string(b_off.home.join("G0000M000000").join("journal.txt")).unwrap();
+        assert!(j_off.contains("untested releases allowed: no"), "{j_off}");
+        assert!(j_off.contains(&format!("layout {}: runs yes", slot.letter())), "{j_off}");
+        assert!(j_off.contains("compare: all 15 blocks match 0.98.35"), "{j_off}");
+        assert!(j_off.contains("stopped: the release name is not where 0.98.35 has it"), "{j_off}");
+
+        // 2. Toggle on, all 15 blocks match: STILL refuses to write and creates no release.txt.
+        let b_match = Bench::new("missing-bp-match", invented().0, d.clone());
+        let err = b_match.with(&mut Person::default(), |e| {
+            e.allow_untested = true;
+            e.bring(&everything())
+        }).unwrap_err();
+        assert!(err.contains("only compared it") && err.contains("all 15 checked blocks match 0.98.35") && err.contains("Nothing was changed"), "{err}");
+        assert_eq!(b_match.fake.borrow().changes, 0);
+        assert!(!b_match.home.join("G0000M000000").join("release.txt").exists());
+
+        // 3. Toggle on, 2 blocks differ: lists every differing block across look/unlock/undo/pairing, 0 writes.
+        let mut d_diff = d.clone();
+        let p0 = &t.0[0];
+        let p1 = &t.0[1];
+        d_diff.get_mut(&(slot.first() + p0.block)).unwrap()[0] ^= 0xff;
+        d_diff.get_mut(&(slot.first() + p1.block)).unwrap()[0] ^= 0xff;
+        for goal in [None, Some(everything()), Some(Goal::Undone), Some(Goal::On(vec!["pairing"]))] {
+            let b_diff = Bench::new("missing-bp-diff", invented().0, d_diff.clone());
+            let err = b_diff.with(&mut Person::default(), |e| {
+                e.allow_untested = true;
+                match &goal {
+                    None => e.look().err().unwrap(),
+                    Some(g) => e.bring(g).unwrap_err(),
+                }
+            });
+            assert!(err.contains("2 of 15 blocks (13 matched)"), "{slot:?} {goal:?}: {err}");
+            assert!(err.contains(&p0.name) && err.contains(&p1.name), "{err}");
+            assert!(err.contains("Nothing was changed"), "{err}");
+            assert_eq!(b_diff.fake.borrow().changes, 0);
+            let j = fs::read_to_string(b_diff.home.join("G0000M000000").join("journal.txt")).unwrap();
+            assert!(j.contains("compare: 13/15 match 0.98.35, 2 differ:"), "{j}");
+            assert!(j.contains(&format!("{}@{}=", p0.name, p0.block)), "{j}");
+        }
+    }
+
+    // 4. Missing BUILD_PROP preserves an existing UNFINISHED mark and warning.
+    let (t, mut d) = invented();
+    d.insert(Slot::A.first() + table::BUILD_PROP[0], [0; BS]);
+    let b_mark = Bench::new("missing-bp-mark", t, d);
+    let mark = b_mark.home.join("G0000M000000").join(crate::files::UNFINISHED);
+    crate::files::replace(&mark, "").unwrap();
+    let err = b_mark.with(&mut Person::default(), |e| {
+        e.allow_untested = true;
+        e.look().err().unwrap()
+    });
+    assert!(mark.exists(), "must not clear UNFINISHED when compare-only exits before settle()");
+    assert!(err.contains("Do not turn on this headset yet"), "{err}");
+}
+
+/// Readable non-0.98.35 releases (including A4D) list all differing blocks and journal comparison.
+#[test]
+fn readable_unsupported_release_lists_all_differing_blocks_and_journals() {
+    let (t, mut d) = invented();
+    let page = d.get_mut(&(Slot::A.first() + table::BUILD_PROP[0])).unwrap();
+    let at = page.windows(4).position(|w| w == b"/A4C").unwrap();
+    page[at + 3] = b'D'; // Business Edition A4D
+    let (p0, p1) = (&t.0[0], &t.0[2]);
+    d.get_mut(&(Slot::A.first() + p0.block)).unwrap()[0] ^= 0xaa;
+    d.get_mut(&(Slot::A.first() + p1.block)).unwrap()[0] ^= 0x55;
+
+    // 1. Toggle off: refused by version gate, yet journal captures the full comparison.
+    let b_off = Bench::new("a4d-off", invented().0, d.clone());
+    let err = b_off.with(&mut Person::default(), |e| e.look().err().unwrap());
+    assert!(err.contains("business edition"), "{err}");
+    let j = fs::read_to_string(b_off.home.join("G0000M000000").join("journal.txt")).unwrap();
+    assert!(j.contains("compare: 13/15 match 0.98.35, 2 differ:"), "{j}");
+    assert!(j.contains(&format!("{}@{}=", p0.name, p0.block)), "{j}");
+    assert!(j.contains(&format!("{}@{}=", p1.name, p1.block)), "{j}");
+
+    // 2. Toggle on: reports both differing blocks and writes nothing.
+    let b_on = Bench::new("a4d-on", invented().0, d);
+    let err = b_on.with(&mut Person::default(), |e| {
+        e.allow_untested = true;
+        e.bring(&everything())
+    }).unwrap_err();
+    assert!(err.contains("2 of 15 blocks (13 matched)"), "{err}");
+    assert!(err.contains(&p0.name) && err.contains(&p1.name), "{err}");
+    assert!(err.contains("neither the shipped nor the patched") && err.contains("nothing will be written"), "{err}");
+    assert_eq!(b_on.fake.borrow().changes, 0);
+}
+
+/// Layout mismatch and malformed identity blocks never panic, keep the same error, and log sanitized layout.
+#[test]
+fn layout_mismatch_and_malformed_identity_journal_safely() {
+    // 1. Salt differs -> layout check fails, journal has layout summary, block comparison, and failure reason.
+    let (t, mut d) = invented();
+    let id = d.get_mut(&(Slot::A.first() + table::IDENTITY)).unwrap();
+    id[300] ^= 1;
+    let b = Bench::new("layout-journal", t, d);
+    let err = b.with(&mut Person::default(), |e| e.look().err().unwrap());
+    assert!(err.contains("layout"), "{err}");
+    let j = fs::read_to_string(b.home.join("G0000M000000").join("journal.txt")).unwrap();
+    assert!(j.contains("layout a: runs yes, table present"), "{j}");
+    assert!(j.contains("compare: all 15 blocks match 0.98.35"), "{j}");
+    assert!(j.contains("stopped: this system partition has another layout"), "{j}");
+
+    // 1b. Incomplete/empty block maps never panic in layout_summary() or plan::compare() / journal_compare().
+    let empty_sys = crate::capture::System { slot: Slot::A, blocks: BTreeMap::new() };
+    assert!(empty_sys.layout_summary(false).contains("identity missing"));
+    assert!(crate::plan::journal_compare(&empty_sys, &Table::load()).contains("=missing"));
+
+    // 2. Malformed identity block (oversized len, non-ASCII text) never panics in layout_summary().
+    let (t, mut d) = invented();
+    let id = d.get_mut(&(Slot::A.first() + table::IDENTITY)).unwrap();
+    id[264..268].copy_from_slice(&u32::MAX.to_le_bytes());
+    let mut blocks = BTreeMap::new();
+    for blk in t.read_list() {
+        blocks.insert(blk, d[&(Slot::A.first() + blk)]);
+    }
+    let sys = crate::capture::System { slot: Slot::A, blocks };
+    let line = sys.layout_summary(true);
+    assert!(line.contains("table missing"), "{line}");
+
+    // Non-ASCII bytes in table fields are stripped.
+    let mut bad_id = [0u8; BS];
+    bad_id[..4].copy_from_slice(&[0x01, 0xB0, 0x01, 0xB0]);
+    let raw = b"1 a b 4096\x07 4096 2064436 0 sha256\x1b root salt";
+    bad_id[264..268].copy_from_slice(&(raw.len() as u32).to_le_bytes());
+    bad_id[268..268 + raw.len()].copy_from_slice(raw);
+    let mut blocks = BTreeMap::new();
+    for blk in t.read_list() {
+        blocks.insert(blk, d[&(Slot::A.first() + blk)]);
+    }
+    blocks.insert(table::IDENTITY, bad_id);
+    let sys2 = crate::capture::System { slot: Slot::A, blocks };
+    let line2 = sys2.layout_summary(false);
+    assert!(line2.is_ascii() && !line2.contains('\x07') && !line2.contains('\x1b'), "{line2:?}");
+    assert!(line2.contains("salt differs"), "{line2}");
+
+    // 3. Failure before a serial is known must never write a stray journal.txt in the records root.
+    let (t, d) = invented();
+    let b_no_serial = Bench::new("no-serial-journal", t, d);
+    let err = b_no_serial.with(&mut Person { leaves: true, ..Person::default() }, |e| e.look().err().unwrap());
+    assert!(err.contains("canceled"), "{err}");
+    assert!(!b_no_serial.home.join("journal.txt").exists());
+}
+
 /// AGENTS.md is printed by `phydre agents`; keep its safety-stop and driver keywords in sync with src/.
 #[test]
 fn agents_guide_matches_safety_warnings() {

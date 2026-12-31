@@ -5,6 +5,7 @@ use crate::{
     engine::{Need, Step, DO_NOT_START, STOPPED},
     files,
     lumin::{self, Cable, Lumin},
+    release::{self, Release},
     table::Table,
     turn,
     usb::{Headset, Mode, Trouble, Usb},
@@ -12,7 +13,7 @@ use crate::{
     worker::{Open, Shown, Task, Worker},
 };
 use eframe::egui::{self, vec2, Align, Frame, Layout, Margin, RichText, ScrollArea, TextEdit, Ui};
-use std::{collections::VecDeque, path::PathBuf, sync::Arc};
+use std::{collections::VecDeque, path::PathBuf, sync::{Arc, Mutex}};
 
 mod slate;
 use slate::{callout, card, caution_button, chip, choice, danger_button, drop_zone, inline_note, keys, main_button, short_path, tabs, Badge, Glyph, ACCENT, BAD, BAD_TEXT, GOOD, WAIT, WAIT_TEXT};
@@ -110,6 +111,8 @@ pub struct Window {
     deleting: bool,
     /// Tracks when a headset disappeared after Task::Restart so the restarting banner clears on reconnect.
     restart_saw_away: bool,
+    /// Optional newer GitHub release found by the background check at startup.
+    latest_release: Arc<Mutex<Option<Release>>>,
 }
 
 fn big(t: &str) -> RichText {
@@ -175,8 +178,10 @@ impl Window {
     pub fn new(ctx: &egui::Context, headset: Box<dyn Headset + Send>, lumin: Box<dyn Lumin>, table: Table, home: PathBuf) -> Window {
         slate::install(ctx);
         let c = ctx.clone();
-        let worker = Worker::new(headset, lumin, table, home.clone(), Arc::new(move || c.request_repaint()));
-        Window { worker, home, page: Page::Start, backup_tab: BackupTab::BackUp, accepted: false, copy: true, root_consent: false, log_notice: String::new(), hold_timer: None, show_console: false, allow_untested: false, close_blocked: false, stopping: false, nav_state: (Page::Start as u8, false, false), nav_changed_at: -10.0, drop_notice: String::new(), install_queue: VecDeque::new(), install_total: 0, current_install: None, pending_replace: None, apps_serial: None, ready_serial: None, root: false, dark: None, help_serial: None, strict: false, elsewhere: None, told: 0, tools: false, command: String::new(), output: None, remove: None, remove_opened: false, delete: None, note: String::new(), fresh: false, folder: backup::root(), there: false, room: None, backup_serial: None, saved: vec![], chosen: None, extra: Extra::Nothing, what: What { calibration: false, in_use: false }, library: vec![], deleting: false, restart_saw_away: false }
+        let repaint: Arc<dyn Fn() + Send + Sync> = Arc::new(move || c.request_repaint());
+        let latest_release = release::check_in_background(repaint.clone());
+        let worker = Worker::new(headset, lumin, table, home.clone(), repaint);
+        Window { worker, home, page: Page::Start, backup_tab: BackupTab::BackUp, accepted: false, copy: true, root_consent: false, log_notice: String::new(), hold_timer: None, show_console: false, allow_untested: false, close_blocked: false, stopping: false, nav_state: (Page::Start as u8, false, false), nav_changed_at: -10.0, drop_notice: String::new(), install_queue: VecDeque::new(), install_total: 0, current_install: None, pending_replace: None, apps_serial: None, ready_serial: None, root: false, dark: None, help_serial: None, strict: false, elsewhere: None, told: 0, tools: false, command: String::new(), output: None, remove: None, remove_opened: false, delete: None, note: String::new(), fresh: false, folder: backup::root(), there: false, room: None, backup_serial: None, saved: vec![], chosen: None, extra: Extra::Nothing, what: What { calibration: false, in_use: false }, library: vec![], deleting: false, restart_saw_away: false, latest_release }
     }
 
     fn go(&mut self, p: Page) {
@@ -297,7 +302,7 @@ impl Window {
             // In the empty right end of the log's line, so that nothing moves when it comes or goes.
             let right = ui.max_rect().right();
             let title = self.log(ui, &s);
-            self.sign(ui, title.with_min_x(title.right() + 20.0).with_max_x(right), &s);
+            self.footer_right(ui, title.with_min_x(title.right() + 20.0).with_max_x(right), &s);
         });
         self.developer(ui, &s);
         let stage = self.stage(&s);
@@ -494,7 +499,7 @@ impl Window {
             let (title, text) = match here {
                 _ if blocked => ("Finish incomplete setup", "Phydre will check what is missing and finish the remaining changes."),
                 _ if hard_blocked => ("Unsupported Lumin OS version", "Setup only supports Lumin OS 0.98.35. You can still view saved backups and save diagnostic reports."),
-                _ if experimental_os => ("Untested Lumin OS version (experimental mode)", "Block hashes are still verified before anything is written. If blocks differ, nothing will be changed."),
+                _ if experimental_os => ("Untested Lumin OS version (experimental mode)", "Phydre checks every known block first. If the release name is elsewhere or any block differs, nothing is changed."),
                 _ if set_up => ("This headset is already set up", "Unlocked, paired, and root-enabled. Ready for apps and backups."),
                 Some(a) if a.trusts && a.root.is_none() => ("Set up a new or reset headset", "Checking whether this headset is already set up…"),
                 Some(a) if a.trusts => ("Headset is paired", "Root access hasn't answered yet (1 to 2 min after boot). Apps work."),
@@ -551,7 +556,7 @@ impl Window {
         // Keep the hit targets stable if the USB device appears during a click.
         if let Some(a) = &s.about {
             ui.add_space(6.0);
-            card(ui, slate::LINE, |ui| details(ui, a));
+            card(ui, slate::LINE, |ui| details(ui, a, self.allow_untested));
         }
     }
 
@@ -671,7 +676,7 @@ impl Window {
                 }
             });
             if let Some(a) = s.about.as_ref().filter(|_| here) {
-                details(ui, a);
+                details(ui, a, self.allow_untested);
             }
         });
         self.trouble(ui, s);
@@ -860,7 +865,7 @@ impl Window {
         }
         ui.label(big("Review changes"));
         if let Some(a) = &s.about {
-            card(ui, slate::LINE, |ui| details(ui, a));
+            card(ui, slate::LINE, |ui| details(ui, a, self.allow_untested));
         }
         card(ui, ACCENT, |ui| ui.label(RichText::new(short).size(15.5)));
         let root_extra = if matches!(s.busy, Some(Task::Unlock { root: true, .. })) {
@@ -1034,7 +1039,7 @@ impl Window {
             }
             if let Some(a) = s.about.as_ref().filter(|_| here) {
                 ui.add_space(6.0);
-                details(ui, a);
+                details(ui, a, self.allow_untested);
             }
         });
         self.trouble(ui, s);
@@ -1119,7 +1124,7 @@ impl Window {
             }
             if let Some(a) = s.about.as_ref().filter(|_| active.is_some()) {
                 ui.add_space(4.0);
-                details(ui, a);
+                details(ui, a, self.allow_untested);
                 ui.horizontal_wrapped(|ui| {
                     ui.weak("Last backup");
                     match self.saved.iter().find(|b| b.0.files && !b.0.before && b.0.serial == a.serial) {
@@ -1512,7 +1517,7 @@ impl Window {
                 ui,
                 Badge::Warning,
                 "Community testers only:",
-                "Only tested on Lumin OS 0.98.35 (and one 0.98.30 headset). Phydre still checks every block's SHA-256 hash before writing, so if any block differs, nothing is written. Resets when Phydre closes.",
+                "Only tested on Lumin OS 0.98.35 (and one 0.98.30 headset). Run Check the headset first: it only reads. Then save a diagnostic report to share. If the release name is elsewhere or any block differs, nothing is written. Resets when Phydre closes.",
             );
         });
     }
@@ -2061,7 +2066,7 @@ impl Window {
         }
         // Below the buttons: they must not move away when the headset appears during a click.
         if let Some(a) = &s.about {
-            card(ui, slate::LINE, |ui| details(ui, a));
+            card(ui, slate::LINE, |ui| details(ui, a, self.allow_untested));
         }
         egui::CollapsingHeader::new("About Phydre Unlock").show(ui, |ui| {
             ui.label(concat!("Phydre Unlock ", env!("CARGO_PKG_VERSION"), " · Unofficial Magic Leap One utility"));
@@ -2088,13 +2093,36 @@ impl Window {
         ui.ctx().send_viewport_cmd_to(tools_id(), egui::ViewportCommand::Focus);
     }
 
-    /// Who else works with the headset, or did a moment ago.
-    fn sign(&mut self, ui: &mut Ui, row: egui::Rect, s: &Shown) {
+    /// Right side of the footer: GitHub release indicator, plus AI agent activity beside it.
+    fn footer_right(&mut self, ui: &mut Ui, row: egui::Rect, s: &Shown) {
+        let mut ui = ui.new_child(egui::UiBuilder::new().id_salt("footer_right").max_rect(row).layout(Layout::right_to_left(Align::Center)));
+        let update = self.latest_release.lock().ok().and_then(|g| g.clone());
+        if slate::github_release(&mut ui, env!("CARGO_PKG_VERSION"), update.as_ref()) {
+            let target = update.as_ref().map_or(release::RELEASES_URL, |r| r.url.as_str());
+            open_url(ui.ctx(), target);
+        }
         let Some((text, now)) = s.agents.sign() else { return };
-        let mut ui = ui.new_child(egui::UiBuilder::new().id_salt("agent").max_rect(row).layout(Layout::right_to_left(Align::Center)));
+        ui.add_space(10.0);
+        // Constrain the agent link to the space remaining beside the GitHub indicator so it never overlaps Log.
+        let avail = (ui.available_width() - 16.0).max(0.0);
         let color = if now { ACCENT } else { ui.visuals().weak_text_color() };
-        if ui.add(egui::Link::new(RichText::new(text).color(color).size(14.0))).on_hover_text("Opens the developer tools, with a list of what AI agents did").clicked() {
-            self.open_tools(&ui);
+        if avail >= 24.0 {
+            let resp = ui
+                .scope(|ui| {
+                    ui.set_max_width(avail);
+                    let label = egui::Label::new(RichText::new(&text).color(color).size(14.0))
+                        .sense(egui::Sense::click())
+                        .truncate();
+                    let r = ui.add(label);
+                    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, text.clone()));
+                    r
+                })
+                .inner
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("Opens the developer tools, with a list of what AI agents did");
+            if resp.clicked() {
+                self.open_tools(&ui);
+            }
         }
         let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), egui::Sense::hover());
         ui.painter().circle_filled(dot.center(), 4.0, color);
@@ -2134,13 +2162,15 @@ impl Window {
 }
 
 /// What is known about the headset, one line each. The values can be copied.
-fn details(ui: &mut Ui, a: &About) {
+fn details(ui: &mut Ui, a: &About, experimental: bool) {
     let wrong = a.release.as_ref().is_some_and(|r| !about::fits(r));
     let system = match a.system() {
+        Some(t) if wrong && experimental => format!("{t} (untested release)"),
         Some(t) if wrong => format!("{t} (unsupported release)"),
         Some(t) => t,
         None => "Pending system check".into(),
     };
+    let tone = if wrong { Some(if experimental { WAIT_TEXT } else { BAD_TEXT }) } else { None };
     let mut rows = vec![(Glyph::Model, "Model", a.name.clone()), (Glyph::Serial, "Serial number", a.serial.clone()), (Glyph::System, "System", system)];
     rows.extend(a.battery.map(|b| (Glyph::Battery(b), "Battery", format!("{b}%"))));
     ui.scope(|ui| {
@@ -2149,7 +2179,7 @@ fn details(ui: &mut Ui, a: &About) {
             if index > 0 {
                 ui.separator();
             }
-            slate::detail(ui, icon, title, &value, wrong && title == "System");
+            slate::detail(ui, icon, title, &value, if title == "System" { tone } else { None });
         }
     });
 }
@@ -2218,6 +2248,30 @@ fn open_folder(p: &std::path::Path) {
     if let Ok(mut c) = std::process::Command::new(program).arg(p).spawn() {
         // Somebody has to wait for it, or it stays as a dead entry.
         std::thread::spawn(move || c.wait());
+    }
+}
+
+/// Opens a hardcoded GitHub release URL in the default browser, falling back to clipboard copy.
+fn open_url(ctx: &egui::Context, url: &str) {
+    if cfg!(test) || !url.starts_with(release::RELEASES_URL) {
+        return;
+    }
+    let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    match std::process::Command::new(program).arg(url).spawn() {
+        Ok(mut c) => {
+            let ctx = ctx.clone();
+            let url = url.to_owned();
+            std::thread::spawn(move || {
+                // On Windows `explorer` often exits 1 even when the browser opens; only treat
+                // non-zero exit as a failure on Unix.
+                let failed = c.wait().map_or(true, |s| !cfg!(windows) && !s.success());
+                if failed {
+                    ctx.copy_text(url);
+                    ctx.request_repaint();
+                }
+            });
+        }
+        Err(_) => ctx.copy_text(url.to_owned()),
     }
 }
 

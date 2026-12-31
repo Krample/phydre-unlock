@@ -352,6 +352,7 @@ fn write(out: &str, data: &[u8]) -> Res<()> {
 }
 
 fn doctor() -> Res<()> {
+    println!("version   {VERSION}");
     println!("records   {}", files::records().display());
     #[cfg(target_os = "linux")]
     println!("USB rule  {}", if driver::allowed() { "fine" } else { "missing: run phydre allow-usb" });

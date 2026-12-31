@@ -694,7 +694,7 @@ pub(super) fn choice(ui: &mut Ui, icon: Glyph, title: &str, help: &str) -> bool 
     response.on_hover_text(help).clicked()
 }
 
-pub(super) fn detail(ui: &mut Ui, icon: Glyph, title: &str, text: &str, bad: bool) {
+pub(super) fn detail(ui: &mut Ui, icon: Glyph, title: &str, text: &str, tone: Option<Color32>) {
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(18., 20.), Sense::hover());
         glyph(ui, r.center(), icon);
@@ -702,6 +702,79 @@ pub(super) fn detail(ui: &mut Ui, icon: Glyph, title: &str, text: &str, bad: boo
             ui.set_min_width(126.0);
             ui.weak(title);
         });
-        ui.add(egui::Label::new(bold(text, 15.).color(if bad { BAD_TEXT } else { TEXT })).selectable(true).wrap());
+        ui.add(egui::Label::new(bold(text, 15.).color(tone.unwrap_or(TEXT))).selectable(true).wrap());
     });
+}
+
+/// Footer link with a GitHub mark, current version, and an arrow badge when a newer release exists.
+pub(super) fn github_release(ui: &mut Ui, current: &str, update: Option<&crate::release::Release>) -> bool {
+    let label = match update {
+        Some(rel) => format!("v{current} · {}", rel.tag),
+        None => format!("v{current}"),
+    };
+    let tooltip = match update {
+        Some(rel) => format!("New release {} available on GitHub (current: v{current}). Click to open the download page.", rel.tag),
+        None => format!("Phydre Unlock v{current} on GitHub. Click to open Releases."),
+    };
+    let font = FontId::new(13.0, FontFamily::Name("Semibold".into()));
+    let text_w = ui.painter().layout_no_wrap(label.clone(), font.clone(), TEXT).size().x;
+    let icon_w = 15.0;
+    let arrow_w = if update.is_some() { 15.0 } else { 0.0 };
+    let pad_x = if update.is_some() { 8.0 } else { 4.0 };
+    let gap = 5.0;
+    let width = pad_x * 2.0 + icon_w + gap + text_w + if update.is_some() { gap + arrow_w } else { 0.0 };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 22.0), Sense::click());
+    let accessible = match update {
+        Some(rel) => format!("New release {} available on GitHub", rel.tag),
+        None => format!("GitHub v{current}"),
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, accessible.clone()));
+    let hovered = response.hovered() || response.has_focus();
+    let p = ui.painter();
+    if update.is_some() {
+        let fill = if hovered { ACCENT.gamma_multiply(0.24) } else { ACCENT.gamma_multiply(0.14) };
+        let stroke = Stroke::new(1.0, ACCENT.gamma_multiply(if hovered { 0.75 } else { 0.45 }));
+        p.rect(rect, 6, fill, stroke, egui::StrokeKind::Inside);
+    } else if hovered {
+        p.rect_filled(rect, 6, ACTIVE);
+    }
+    let fg = if update.is_some() { ACCENT } else if hovered { TEXT } else { MUTED };
+    let text_color = if update.is_some() { TEXT } else { fg };
+    let galley = p.layout_no_wrap(label, font, text_color);
+    let cy = rect.center().y;
+    let mut x = rect.left() + pad_x;
+    paint_github(p, egui::pos2(x + icon_w * 0.5, cy), fg);
+    x += icon_w + gap;
+    p.galley(egui::pos2(x, cy - galley.size().y * 0.5), galley, text_color);
+    if update.is_some() {
+        x += text_w + gap;
+        paint_download_arrow(p, egui::pos2(x + arrow_w * 0.5, cy), ACCENT);
+    }
+    response.on_hover_text(tooltip).clicked()
+}
+
+/// Crisp vector GitHub mark (head + ears + body silhouette in a circle).
+fn paint_github(p: &egui::Painter, c: egui::Pos2, color: Color32) {
+    let c = egui::pos2(p.round_to_pixel_center(c.x), p.round_to_pixel_center(c.y));
+    let r = 6.5;
+    p.circle_stroke(c, r, Stroke::new(1.3, color));
+    // Cat silhouette inside the ring: ears, round head, shoulders.
+    let head = [
+        (-3.2, -1.5), (-3.5, -4.1), (-1.4, -2.7),
+        (1.4, -2.7), (3.5, -4.1), (3.2, -1.5),
+        (3.8, 0.4), (2.7, 2.2), (1.3, 2.6),
+        (1.8, 5.4), (-1.8, 5.4), (-1.3, 2.6),
+        (-2.7, 2.2), (-3.8, 0.4),
+    ];
+    let pts: Vec<egui::Pos2> = head.iter().map(|(x, y)| c + vec2(*x, *y)).collect();
+    p.add(Shape::closed_line(pts, Stroke::new(1.2, color)));
+}
+
+/// Crisp downward download arrow over a short tray bar, indicating a new release to download.
+fn paint_download_arrow(p: &egui::Painter, c: egui::Pos2, color: Color32) {
+    let c = egui::pos2(p.round_to_pixel_center(c.x), p.round_to_pixel_center(c.y));
+    let s = Stroke::new(1.6, color);
+    p.line_segment([c + vec2(0.0, -4.5), c + vec2(0.0, 2.2)], s);
+    p.add(Shape::line(vec![c + vec2(-3.2, -0.8), c + vec2(0.0, 2.4), c + vec2(3.2, -0.8)], s));
+    p.line_segment([c + vec2(-4.0, 4.8), c + vec2(4.0, 4.8)], s);
 }

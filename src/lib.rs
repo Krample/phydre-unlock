@@ -10,6 +10,7 @@ pub mod job;
 pub mod lumin;
 pub mod mldb;
 pub mod plan;
+pub mod release;
 pub mod table;
 pub mod turn;
 #[cfg(test)]

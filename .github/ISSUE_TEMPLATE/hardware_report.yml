@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Real-headset reports help keep `docs/STATUS.md` accurate for everyone.
-        **Do not include serial numbers, backups, or private keys.** Use **Help and recovery → Save diagnostic report…** (`phydre report`) for safe logs.
+        **Do not include serial numbers, backups, private keys, or any `.bin` files from your records folder.** Use **Help and recovery → Save diagnostic report…** (`phydre report`) and review the file before sharing.
 
   - type: dropdown
     id: os
@@ -24,7 +24,7 @@ body:
     id: version
     attributes:
       label: Phydre Unlock version
-      placeholder: "e.g. 0.8.2"
+      placeholder: "e.g. 0.8.3"
     validations:
       required: true
 
@@ -49,6 +49,8 @@ body:
         - label: Backup with kernel / all partitions
         - label: Restore
         - label: Undo the unlock
+        - label: Experimental firmware testing was on
+        - label: Phydre refused; nothing was written
 
   - type: input
     id: misses
