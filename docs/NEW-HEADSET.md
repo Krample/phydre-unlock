@@ -20,7 +20,7 @@ Choose **Set up headset** on the home screen. Returning owners can open **Manage
 |---|---|
 | 1 Preparation | Read the risk notice. **Unlock + backup & root** is recommended and adds about five minutes; it requires separate permission for root access. Choose **Unlock only** to continue without requesting root. |
 | 2 Connection | A new headset first runs its own setup: fit, eye calibration and more. Follow it until **Account setup** asks for Wi-Fi, and stop there. Do not connect it. Then plug it in. The window shows the connected headset’s model and serial number when available. |
-| 3 Recovery check | Follow the illustration in the window. The lights of the Lightpack flash blue in a moving line, then go completely dark for about two minutes. That is normal. The system check reads the headset without changing it. |
+| 3 Recovery check | Follow the illustration in the window. The lights of the Lightpack flash blue in a moving line, then go completely dark for about two minutes. That is normal. Once a red light blinked after the check, while the computer still saw the headset in recovery mode; nothing was wrong. The system check reads the headset without changing it. |
 | 4 Review | Check the proposed changes and device details. Choose **Apply changes** or **Cancel**. |
 | 5 Setup | Watch progress and keep the cable connected. The headset starts by itself. If the window does not find it then, pull the cable out of the Lightpack, wait 5 seconds, and plug it in again. A new headset shows a few pages first: choose **On-device** for its map data, and skip the mapping. Press **I see the home menu** when it appears. If the headset asks about **USB debugging**, tick the box to trust this computer and accept. |
 | 6 Backup (optional) | Check the destination folder and available space. **Back up now** saves your data and calibration. **Skip backup** leaves root access enabled if you authorized it earlier. |
@@ -67,7 +67,7 @@ phydre first-app
 | The changes for apps | Six headsets, one of them with this program |
 | Past the setup screen | Two headsets, both factory-new, one of them with this program |
 | The root shell | Two headsets |
-| Version 0.8.0. 0.8.1 does the same to the headset and differs after a missed try; it had not run on one when this page was written | One headset that was set up already, from Linux and from Windows 11: undo, unlock with root, saving and installing a script app |
+| Version 0.8.0. 0.8.2 does the same to the headset; it had not run on one when this page was written | One headset that was set up already, from Linux and from Windows 11: undo, unlock with root, saving and installing a script app |
 | The two buttons only once: the headset goes back into recovery mode by itself | Our second headset, at each unlock and undo since: it read and changed over one connection. That it also goes back into recovery mode by itself was seen on another owner's headset, with other programs |
 | It starts by itself after the change | Ours, after the unlock. The computer found it on the cable only after the cable was plugged in again |
 | This program, the whole way on this page | One headset, from Linux. From Windows 11 the unlock with root on the same headset, twice, each time after an undo; the first pages of a new headset and auto-pair mode only on the computer |

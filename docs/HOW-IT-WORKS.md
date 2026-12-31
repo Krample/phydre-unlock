@@ -5,7 +5,7 @@ Magic Leap has shut down the servers that a Magic Leap One needs for its first-t
 Phydre Unlock gets past those walls offline from a single Linux or Windows PC over a USB-C cable, without encryption keys, a firmware dump, a developer account, or a second headset. It builds on prior community work by **EliseZeroTwo** (`tx2hax`) and **Microreal** (`ml1-sideloading-javascripts-mpk`).
 
 > [!NOTE]
-> This page explains the design. Phydre has completed the full unlock on one real headset, six times, the last two times with version `0.8.0`, once from Linux and once from Windows 11. `0.8.1` changes how a missed try corrects the count of USB questions; it had not run on a headset when this page was written. Read [STATUS.md](STATUS.md) for what is proven on hardware versus simulated, and [SAFETY.md](SAFETY.md) for what can go wrong, before trying anything.
+> This page explains the design. Phydre has completed the full unlock on one real headset, six times, the last two times with version `0.8.0`, once from Linux and once from Windows 11. `0.8.2` does the same to a headset; it had not run on one when this page was written. Read [STATUS.md](STATUS.md) for what is proven on hardware versus simulated, and [SAFETY.md](SAFETY.md) for what can go wrong, before trying anything.
 
 ## Contents
 
@@ -66,7 +66,7 @@ The Magic Leap One Lightpack runs on an **NVIDIA Tegra X2 (T186)** SoC. Like oth
 Phydre reaches recovery mode in two ways (`src/usb.rs`):
 
 - **From Fastboot (`2c55:b100`):** Once you put the Lightpack into fastboot with Volume Down + Power, Phydre sends the single fastboot command `reboot-forced-recovery`.
-- **From a running, trusted headset (`2c55:a100`):** If Lumin is already running and trusts this computer, Phydre can offer to reboot it straight into recovery mode over MLDB via `reboot:forced-recovery`, skipping the buttons. Phydre checks battery level first and refuses below 20%. On a real headset this has entered recovery mode 5 of 5 times so far, though the `rcmhax` step missed on four of those tries and succeeded only once, on a read-only check (see [STATUS.md](STATUS.md)).
+- **From a running, trusted headset (`2c55:a100`):** If Lumin is already running and trusts this computer, Phydre can offer to reboot it straight into recovery mode over MLDB via `reboot:forced-recovery`, skipping the buttons. Phydre checks battery level first and refuses below 20%. On a real headset this has entered recovery mode 6 of 6 times so far, though the `rcmhax` step missed on four of those tries and succeeded only twice, each time on a read-only check (see [STATUS.md](STATUS.md)).
 
 ### How `rcmhax` Runs Our Code
 
@@ -98,11 +98,11 @@ A control read uses 2 ring slots, while a no-data control write uses 1 slot. Wit
 
 Individual Windows machines and driver transitions can still shift the count. Using a simulated chip in a Windows 11 VM, Phydre measured two extra cases (`Greeting` in `src/usb.rs`): the first time Windows ever sees `0955:7818` adds 2 slots, and a slow driver attach (11.5 seconds or longer) lets Windows suspend and re-greet the port, adding 5 slots. Even after that, real hardware can differ: on the one real Windows 11 PC tested so far, 24 was off and 28 worked.
 
-When a try fails during the early ring-alignment phase, Phydre looks at *which* question or request failed. Using a lookup table verified against an emulator running the actual BootROM USB code, it adjusts the count for the next attempt (including half-question shifts using a single no-data control write). Some failure points give the exact offset immediately, while others take a best guess refined on the next miss; in the emulator model, every starting offset converges within at most three misses. Ordinary late-stage timing misses teach nothing about the count: with the right count, request 13 is the one that kills the control endpoint.
+When a try fails during the early ring-alignment phase, Phydre looks at *which* question or request failed. Using a lookup table verified against an emulator running the actual BootROM USB code, it adjusts the count for the next attempt (including half-question shifts using a single no-data control write). Some failure points give the exact offset immediately, while others take a best guess refined on the next miss; in the emulator model, every starting offset converges within at most three misses. Ordinary late-stage timing misses teach nothing about the count: with the right count, the emulator says, request 13 is the one that kills the control endpoint.
 
-The emulator is wrong about one case. One slot too few, it predicts, kills the endpoint at the call before the requests; the real chip died at request 14, twice, on 30 December 2026. Up to `0.8.0` Phydre took that for an ordinary miss and never moved on. Since `0.8.1`, only request 13 stands for the right count: request 12 means one slot less, request 14 one more, and request 15 two more (12 and 15 were never seen; they are the same rule carried on).
+A real computer can differ from that. On our Windows 11 PC, 28 questions and 27 and a half have both got in, though the emulator allows only one right count; why is not known. After the buttons, the misses there that we could read ended at request 13 with 28 questions and at request 14 with 27 and a half. So Phydre keeps its count after a miss at request 12 or later.
 
-On Windows, the learned slot count is saved in `%APPDATA%\phydre\way-in` so later runs start with the right number. A headset that came over the cable instead of by the buttons has its own count, `way-in-cable`: on a real Windows computer such a try missed as if its count were another one, and up to `0.8.0` that spoiled the next tries by the buttons.
+On Windows, the learned slot count is saved in `%APPDATA%\phydre\way-in` so later runs start with the right number. A headset that was sent into recovery mode over the cable, not by the buttons, has its own count, `way-in-cable`: on a real Windows computer a miss after that taught Phydre another number, which up to `0.8.0` the next tries by the buttons then used too.
 
 ---
 

@@ -1,6 +1,6 @@
 # Phydre Unlock
 
-![Version](https://img.shields.io/badge/version-0.8.1-blue)
+![Version](https://img.shields.io/badge/version-0.8.2-blue)
 ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 ![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20x86__64-lightgrey)
 ![Target](https://img.shields.io/badge/Lumin%20OS-0.98.35-orange)
@@ -17,7 +17,7 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 > **Read before using.** Phydre Unlock modifies the headset's system partition through its Tegra X2 recovery mode, and Magic Leap no longer repairs these headsets.
 > - The underlying patches have run on **6 real headsets** (app patches on 6, OOBE setup bypass on 2 factory-new units, root shell on 2).
 > - **Phydre Unlock itself has unlocked 1 real headset so far**, six times: four times from Linux, first when it was factory-new and then after an undo, and twice from one Windows 11 computer, each time after an undo.
-> - **`0.8.1` is the first public version.** It does to the headset what `0.8.0` did, which was never published and ran on that one headset from Linux and from Windows 11: undo, a new unlock with root, installing an app, and a backup. New in `0.8.1` is how it corrects itself after a missed try. When this page was written, `0.8.1` itself had not run on a headset yet; the release notes say whether it has since. `undo --as-shipped` and a headset on system B ran only on the computer.
+> - **`0.8.2` is the first public version.** It does to the headset what `0.8.0` did, which was never published and ran on that one headset from Linux and from Windows 11: undo, a new unlock with root, installing an app, and a backup. `0.8.1`, also never published, never changed the system: from Windows it read that headset twice and installed a script app over its older version. When this page was written, `0.8.2` itself had not run on a headset yet; the release notes say whether it has since. `undo --as-shipped` and a headset on system B ran only on the computer.
 > - **After an undo the headset deletes the script apps that Phydre signed, and their data.** Make a backup first.
 > - **Windows is less tested than Linux.** It ran on one Windows 11 computer. The first setup of a new headset, auto-pair mode and a restore have never run from Windows on a real headset. Windows hung and crashed once while restarting after an unlock with an earlier version. The headset was fine. The crash file names the headset's own USB entry, held by Windows' USB driver WinUSB; why it was held is not known. Save your open work before you begin.
 > - See [docs/STATUS.md](docs/STATUS.md) for the exact testing record and [docs/SAFETY.md](docs/SAFETY.md) before starting. Use only on a headset you own and can afford to lose.
@@ -27,7 +27,7 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 ## Support & Progress
 
 > [!NOTE]
-> **Compatibility & Verification Matrix (`v0.8.1`)** · Detailed hardware log in [docs/STATUS.md](docs/STATUS.md). "Proven" means that it worked on a real headset, with this version or an earlier one.
+> **Compatibility & Verification Matrix (`v0.8.2`)** · Detailed hardware log in [docs/STATUS.md](docs/STATUS.md). "Proven" means that it worked on a real headset, with this version or an earlier one.
 >
 > #### Lumin OS Firmware Support
 > | Lumin OS Version | Unlock & Apps | Root & Backup | Status |
@@ -65,7 +65,7 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 > | **Restore** | 🟡 Partial | Single-file restore verified on Linux; multi-file and full restores tested in VM only. |
 > | **Undo unlock** | ✅ Proven (Linux) / 🟡 Once (Win 11) | Five undos on one real headset, the last one from Windows. The headset then started normally on Magic Leap's own system each time. At that start it deleted the script apps that Phydre had signed; a store app and another developer's app stayed. Since `0.7.2` changed blocks stay allowed by default; the last three undos ran that way. |
 > | **System check (`check-system`)** | ✅ Proven (Linux & Win 11) | Reads the whole system partition and tells whether another tool changed it. Run before and after an undo on one real headset. |
-> | **Recovery mode without buttons** | 🟡 Partial (Linux) / 🟡 Missed (Win 11) | For a running headset that already trusts the computer. Recovery mode came 5 of 5 times on a real headset, one of them from Windows, but the way in after it worked only once, from Linux; the buttons then finished the others. |
+> | **Recovery mode without buttons** | 🟡 Partial (Linux & Win 11) | For a running headset that already trusts the computer. Recovery mode came 6 of 6 times on a real headset, four from Linux and two from Windows, but the way in after it worked only twice, once from Linux and once from Windows, both for a check that only reads. After the other four the buttons finished it. |
 
 ---
 

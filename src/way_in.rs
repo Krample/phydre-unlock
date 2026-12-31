@@ -144,13 +144,13 @@ struct Signs {
 ///
 /// Where the numbers come from: the BootROM's own USB code, run in an emulator with a model of
 /// the USB hardware for every offset of the count (docs/STATUS.md). It agrees with
-/// all that was seen on a real chip: with the right count request 13 kills the endpoint, and with
+/// two things seen on a real chip: with the right count request 13 kills the endpoint, and with
 /// four questions too few the fifth of the others fails. One to three too many pass all questions,
 /// then the endpoint reports an error too early, and the BootROM takes only one more packet.
 ///
-/// One place too few is different on a real chip: there request 14 kills the endpoint (our second headset from
-/// Windows, 30 December 2026, twice; one place more was right). The emulator says the call before
-/// the requests fails. So only request 13 stands for the right count.
+/// A miss at request 12 or later changes nothing. On the first real Windows misses ended at 13 with
+/// 28 questions and at 14 with 27 and a half, and both counts got in (30 December 2026). The emulator
+/// does not show that. 0.8.1 took 14 for one place too few; nothing supports that any more.
 fn better(asked: usize, signs: Signs, windows: bool) -> Option<usize> {
     let less = |n: usize| if asked > n + 1 { asked - n } else { asked + TWICE_AROUND - n };
     let more = |n: usize| if asked + n < TOO_MANY { asked + n } else { asked + n - TWICE_AROUND };
@@ -161,9 +161,7 @@ fn better(asked: usize, signs: Signs, windows: bool) -> Option<usize> {
         Signs { question: Some(n @ 3..=8), .. } => Some(more(2 * (n - 1))),
         Signs { question: Some(n), .. } => Some(less(23 - n.min(15))),
         Signs { died: Some(0), listens: true, .. } => Some(more(2)),
-        Signs { died: Some(n @ 0..=12), .. } => Some(less((13 - n).div_ceil(2))),
-        // 14 was seen. That 15 stands for two places is only the same rule carried on.
-        Signs { died: Some(n @ 14..=15), .. } => Some(more(n - 13)),
+        Signs { died: Some(n @ 0..=11), .. } => Some(less((13 - n).div_ceil(2))),
         // tx2hax saw no request fail on Windows. Then only trying helps, whole questions first.
         Signs { died: None, requests: true, .. } if windows => {
             let order = [0, 2, 4, 6, 1, 3, 5, 7].map(|n| PLACES - n);
@@ -508,7 +506,7 @@ pub(crate) mod tests {
         // The usual miss: all was right until the endpoint died.
         for windows in [false, true] {
             let next = |died| better(55, Signs { died: Some(died), requests: true, ..Default::default() }, windows);
-            assert_eq!([11, 12, 13, 14, 15, 16].map(next), [Some(54), Some(54), None, Some(56), Some(57), None]);
+            assert_eq!([11, 12, 13, 14, 15, 16].map(next), [Some(54), None, None, None, None, None]);
         }
         // From every count that can be kept comes one that can be kept.
         for asked in 2..TOO_MANY {
