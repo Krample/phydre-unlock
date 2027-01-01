@@ -5,8 +5,10 @@
 #   ./build.sh portable   the same for older Linux systems too
 #   ./build.sh windows    target/x86_64-pc-windows-gnullvm/phydre-unlock.exe, and phydre.exe without a window
 #   ./build.sh release    all of this with tests, packed into dist/
+#   ./build.sh sim-fast   the real engine and chip program against synthetic blocks (about 2 min)
 #   ./build.sh sim        the headset's program against an imitation chip, with every fault of its storage.
 #                         Every release needs it. Half an hour on eight processors
+#   ./build.sh usb-sim    end-to-end Linux USB tests in QEMU against fake-chip (needs qemu-system-x86 + usb-redir)
 #   ./build.sh licenses   writes docs/THIRD-PARTY.txt anew, after a change of the libraries
 # Everything it fetches lands in ./vendor.
 set -euo pipefail
@@ -128,9 +130,7 @@ windows() {
     # Its shells do not wait for a program with a window, so commands get one of their own.
     windows_program phydre.exe --no-default-features
 }
-# Not in `cargo test --workspace`: it is a workspace of its own, because it builds an emulator.
-sim() {
-    chip
+cmake_tools() {
     if [ ! -x vendor/cmake/cmake/data/bin/cmake ]; then
         fetch "$CMAKE_URL" "$CMAKE_SUM" vendor/cmake.whl
         rm -rf vendor/cmake && mkdir -p vendor/cmake
@@ -138,7 +138,30 @@ sim() {
         rm vendor/cmake.whl
         chmod +x vendor/cmake/cmake/data/bin/*
     fi
+}
+# Not in `cargo test --workspace`: it is a workspace of its own, because it builds an emulator.
+sim() {
+    chip
+    cmake_tools
     (cd chip-sim && PATH=$here/vendor/cmake/cmake/data/bin:$PATH cargo test --release --locked)
+}
+# Fast synthetic Engine + chip-sim suite: runs on every PR in CI.
+sim_fast() {
+    chip
+    cmake_tools
+    (cd chip-sim && PATH=$here/vendor/cmake/cmake/data/bin:$PATH cargo test --release --locked --test unlock)
+}
+# End-to-end USB tests in a Linux QEMU guest with fake-chip + chip-sim.
+usb_sim() {
+    chip
+    cmake_tools
+    if [ -z "${PHYDRE:-}" ]; then
+        cargo build -q --release --locked --no-default-features --target-dir target/cli
+        PHYDRE=$here/target/cli/release/phydre
+    fi
+    (cd usb-sim && PATH=$here/vendor/cmake/cmake/data/bin:$PATH cargo test --release --locked)
+    (cd usb-sim && PATH=$here/vendor/cmake/cmake/data/bin:$PATH cargo build -q --release --locked --bins)
+    PHYDRE=$PHYDRE "$here/usb-sim/vm-session.sh"
 }
 # The licence texts of all libraries that end up in the programs.
 licenses() {
@@ -149,8 +172,10 @@ licenses() {
 }
 release() {
     version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-    # The chip tests have a list of their own and would stop at an old number only hours later.
-    grep -A1 '^name = "phydre-unlock"' chip-sim/Cargo.lock | grep -qxF "version = \"$version\"" || die "chip-sim/Cargo.lock names another version than Cargo.toml"
+    # The simulator workspaces have lockfiles of their own and would fail only later.
+    for lock in chip-sim/Cargo.lock usb-sim/Cargo.lock; do
+        grep -A1 '^name = "phydre-unlock"' "$lock" | grep -qxF "version = \"$version\"" || die "$lock names another version than Cargo.toml"
+    done
     chip
     windows_tools
     licenses | cmp - docs/THIRD-PARTY.txt || die "docs/THIRD-PARTY.txt is not up to date: ./build.sh licenses"
@@ -185,6 +210,8 @@ P
 
 case ${1:-linux} in
     linux|chip|portable|windows|release|sim) ${1:-linux} ;;
+    sim-fast) sim_fast ;;
+    usb-sim) usb_sim ;;
     licenses) windows_tools; licenses > docs/THIRD-PARTY.new && mv docs/THIRD-PARTY.new docs/THIRD-PARTY.txt ;;
     *) die "unknown word: $1" ;;
 esac

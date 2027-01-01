@@ -721,6 +721,9 @@ fn the_real_table() {
 #[test]
 fn gives_what_the_headset_holds() {
     let Some(dir) = std::env::var_os("ML1_EVIDENCE").map(PathBuf::from) else {
+        if std::env::var_os("ML1_REQUIRE").is_some() {
+            panic!("ML1_REQUIRE is set, but ML1_EVIDENCE is not set");
+        }
         return eprintln!("skipped: ML1_EVIDENCE is not set");
     };
     let image = |name: &str| {
@@ -846,6 +849,36 @@ fn from_a_running_headset_without_the_buttons() {
     assert!(b.with(&mut p, |e| e.bring(&everything())).unwrap());
     assert_eq!(b.fake.borrow().buttons, 1);
     assert_eq!(p.steps.iter().filter(|s| matches!(s, Step::Missed(1))).count(), 1);
+
+    // Stopping right after a clinging headset must not say it is waiting with a dark display;
+    // stopping after an actual miss in recovery mode still must.
+    struct StopAfter {
+        on_miss: bool,
+        stop: bool,
+    }
+    impl Ui for StopAfter {
+        fn from_here(&mut self, _: &str) -> bool { true }
+        fn step(&mut self, s: Step) {
+            match s {
+                Step::Note(t) if !self.on_miss && t.starts_with(crate::usb::LUMIN_STAYS) => self.stop = true,
+                Step::Missed(_) if self.on_miss => self.stop = true,
+                _ => {}
+            }
+        }
+        fn agree(&mut self, _: &Plan) -> bool { true }
+        fn stopped(&mut self) -> bool { self.stop }
+        fn pause(&mut self) {}
+    }
+    let b = start("clings-stop", vec![(0, Trouble::Started), (0, Trouble::Clings)]);
+    let mut u = StopAfter { on_miss: false, stop: false };
+    let mut h = &b.fake;
+    let err = Engine::new(&mut h, &mut u, &b.table, b.home.clone()).bring(&everything()).unwrap_err();
+    assert_eq!(err, STOPPED, "{err}");
+    let b = start("from-here-miss-stop", vec![(0, Trouble::Started), (0, Trouble::Miss)]);
+    let mut u = StopAfter { on_miss: true, stop: false };
+    let mut h = &b.fake;
+    let err = Engine::new(&mut h, &mut u, &b.table, b.home.clone()).bring(&everything()).unwrap_err();
+    assert_eq!(err, format!("{STOPPED}. {START_BY_HAND}"), "{err}");
 }
 
 /// The same number, but another build: refused with a reason that is not a riddle.

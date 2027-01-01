@@ -586,15 +586,14 @@ fn a_full_headset_gets_honest_advice() {
 fn leftovers_do_not_count_as_data() {
     crate::tests::own_home();
     let mut b = Bench::new("leftovers");
-    b.fake.room = (30_000_000, 60_000_000, 500_000);
-    b.fake.left = 29_000_000;
-    // As it was: 59 GB to pack, with 31 GB of room.
+    // Small, because this computer needs room for it too. As it was: 350 MB to pack, with 150 MB of room.
+    (b.fake.room, b.fake.left) = ((100_000, 400_000, 100_000), 250_000);
     b.take(Extra::Nothing).unwrap();
     assert_eq!(b.fake.left, 0);
 
     let made = crate::lumin::prepare(crate::lumin::first_app().unwrap()).unwrap();
     b.fake.add_app(crate::lumin::FIRST, &made.data);
-    (b.fake.room, b.fake.left) = ((98_000_000, 1_000_000, 500_000), 900_000);
+    b.fake.left = 250_000;
     let (serial, to) = (b.fake.serial.clone(), b.dir.join("saved").join("Apps"));
     app::save(&mut Talk::new(&mut b.fake, &mut b.eyes, serial), crate::lumin::FIRST, &to).unwrap();
     assert!(b.fake.left == 0 && b.fake.is_clean());

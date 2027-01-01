@@ -57,6 +57,18 @@ The changed blocks for apps that were read had the same place and content on eve
 
 ## On the computer only
 
+Computer checks fall into two distinct tiers, neither of which replaces a real headset:
+
+- **Synthetic CI** (runs in public GitHub Actions without firmware):
+  - `cargo test --workspace` and `./build.sh release`: unit, plan, backup, MPK, and window tests.
+  - `./build.sh sim-fast` ([chip-sim/tests/unlock.rs](../chip-sim/tests/unlock.rs)): runs on `main`, pull requests, release tags, nightly runs, and manual dispatches. Runs the real `Engine` and `data/ml1-chip.bin` on `chip-sim` against synthetic blocks whose offsets, 16-byte patch pieces, and parity positions match `data/patches-0.98.35.txt` (only whole-block SHA-256 sums differ). Verifies that the unmodified production table refuses synthetic blocks with 0 SCSI writes, and that full unlock, undo, Slot B targeting, and representative storage faults work with the synthetic table.
+  - `./build.sh usb-sim` ([usb-sim/](../usb-sim/README.md)): boots a minimal offline Linux QEMU guest with `usb-redir` and `udevd` so `phydre` exercises Linux's real USB stack and libusb against `fake-chip` + `chip-sim`. In CI it tests the built portable Linux release binary (locally without `PHYDRE=` it builds a CLI-only binary). `MODE=smoke` runs on `main`, pull requests, and release tags (production-table refusal with 0 writes, synthetic harness unlock of 23 blocks and undo to 0, and running-headset pairing/app lifecycle including `psv2:`, `install`, `start`, `stop`, `uninstall`, and `root id`); `MODE=extended` (buttonless recovery, misses, wrong counts, Slot B, unknown releases, disconnect/stall/cling/app-error cases) runs nightly and on manual dispatch. A pass here proves protocol and logic consistency with our model; it says nothing about real encrypted blocks, physical USB timing, or real BootROM miss rates.
+  - `./build.sh sim`: exhaustive `chip-sim` storage fault sweep on release tag pushes and manual dispatch.
+- **Real firmware in a VM (local only, never in GitHub Actions):**
+  - `ML1_EVIDENCE=<folder>` (`src/tests.rs` and `chip-sim/tests/unlock.rs`) and `MODE=own SYSTEM=... MDA=... usb-sim/vm-session.sh`: exercises the unmodified production table against private shipped system and MDA images.
+  - `ML1_VM=<folder> ML1_VM_RUN=<script>` ([src/backup/vm.rs](../src/backup/vm.rs)): runs backup, restore, `check-system`, `save-app`, and the root-command loop against Lumin's real 4.4.176 kernel, `mksh`, toybox, and SELinux labels.
+  - Set `ML1_REQUIRE=1` when running local fixture tests so a missing `ML1_EVIDENCE`, `ML1_VM`, or mounted `/system` fails the test instead of skipping.
+
 - **New since 0.8.3, not released yet.**
   - *The way in:* if the first request already fails, the program could take a count of USB questions that is two places too small for one that is seven too large. It then went the wrong way: a user on Linux came from 20 questions to 16 and a half and lost four tries. Found in their report and repeated with the model of the chip. The way in still works on a real headset, see above, but no miss came up there, so the correction itself was never seen on one.
   - *Another release is refused before the buttons,* if the running headset trusts this computer and names its release. Whether a headset answers that during its first setup is not known; if not, the setup reads it later, as before.
@@ -67,6 +79,7 @@ The changed blocks for apps that were read had the same place and content on eve
   - *What a copy left on the headset when it was cut off* goes before the program looks for free room. Before, it counted twice, as data and as missing room, and could forbid the next backup.
   - *A copy of an app that this computer spoils* is told apart: in its memory, or on its disk, with how many bytes and where. The message says to keep the app on the headset. Reading it back also takes less memory now.
   - *A cable that comes and goes* is named as such in the window, with advice. Of these four only the leftovers were tried on a real headset, see above; the others with imitations.
+  - *If a running headset does not go into recovery mode* and the person then stops, the program no longer says that it waits with a dark display. Tried only with imitations of the headset.
 - **New in 0.8.3.**
   - *Checking other releases.* The program lists every known block that differs from 0.98.35, not only the first. With **Experimental firmware testing** on, it also compares when the release name is not where 0.98.35 has it, but then never writes.
   - *Reports say more:* the program's version, the headset's model and release, the system layout, which blocks differ, and why the program stopped. Serial numbers stay out. `phydre doctor` also prints its version.
