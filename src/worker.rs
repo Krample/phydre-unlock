@@ -340,11 +340,15 @@ impl Ui for Face {
     }
     fn step(&mut self, step: Step) {
         self.change(|s| {
+            // The reason is for whoever helps. The page only says what to do now.
+            if let Step::Missed(n, why) = &step {
+                s.record(format!("Attempt {n} missed: {why}"));
+            }
             if let Some(text) = words::step(&step).filter(|t| s.log.last().is_none_or(|entry| entry.text != *t)) {
                 s.record(text);
             }
             match step {
-                Step::Missed(n) => s.missed = n,
+                Step::Missed(n, _) => s.missed = n,
                 Step::Session(crate::usb::Progress::Running(_), _) => s.missed = 0,
                 _ => {}
             }

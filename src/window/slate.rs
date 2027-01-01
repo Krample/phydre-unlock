@@ -361,8 +361,17 @@ pub(super) fn short_path(path: &std::path::Path, max_chars: usize) -> String {
     format!("{start}…{end}")
 }
 
+/// How a click on the button beside it ended. A long reason is cut off, and is there whole under the mouse.
+pub(super) fn said(ui: &mut Ui, text: &str) {
+    if !text.is_empty() {
+        ui.add(egui::Label::new(RichText::new(text).weak()).truncate());
+    }
+}
+
 /// Compact dark monospace session log shown on demand during active operations.
-pub(super) fn terminal(ui: &mut Ui, lines: &[String], notice: &mut String, copy_text: impl FnOnce() -> String) {
+/// Says whether somebody wants to copy it.
+pub(super) fn terminal(ui: &mut Ui, lines: &[String], notice: &str) -> bool {
+    let mut copy = false;
     Frame::new()
         .fill(Color32::from_rgb(16, 18, 22))
         .stroke(Stroke::new(1.0, LINE))
@@ -373,13 +382,8 @@ pub(super) fn terminal(ui: &mut Ui, lines: &[String], notice: &mut String, copy_
             ui.horizontal(|ui| {
                 ui.label(bold("Session log", 13.0).color(MUTED));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if !notice.is_empty() {
-                        ui.weak(notice.as_str());
-                    }
-                    if ui.small_button("Copy").clicked() {
-                        ui.ctx().copy_text(copy_text());
-                        *notice = "Copied".into();
-                    }
+                    copy = ui.small_button("Copy").clicked();
+                    said(ui, notice);
                 });
             });
             ui.add_space(4.0);
@@ -406,6 +410,7 @@ pub(super) fn terminal(ui: &mut Ui, lines: &[String], notice: &mut String, copy_
                     }
                 });
         });
+    copy
 }
 
 /// The one bright box: somebody has to do something, and may be looking elsewhere.

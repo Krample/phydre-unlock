@@ -1,6 +1,6 @@
 //! Clicks through the window with an imitation headset. ML1_PICTURES=<folder> also saves
 //! what it looks like. ML1_WINDOW=small does it in the smallest window.
-use super::*;
+use super::{clip::tests::Paper, *};
 use crate::{job::End, tests::{invented, Fake, Trouble as Fault}, usb::{Outcome, Progress, Seen}, Res};
 use egui_kittest::{kittest::{NodeT, Queryable}, Harness};
 use std::{sync::{Arc, Mutex}, thread::sleep, time::Duration};
@@ -186,6 +186,8 @@ impl Lumin for Home {
 struct Bench {
     h: Harness<'static, Window>,
     headset: Headset2,
+    /// What was copied. Never the real clipboard of this computer.
+    paper: Paper,
     pictures: usize,
     name: &'static str,
     /// The last one here, so it goes when the window is closed.
@@ -232,13 +234,14 @@ impl Bench {
         let headset = Headset2(Arc::new(Mutex::new(Cabled { fake, seen: vec![], hold: false, silent: false, asked: 0, swap: false, files: Default::default(), no_root: false, helped: false, offered: 0, sleeps: false, freeze: false, release_override: None, restarts: vec![], refused: false })));
         let apps = Home(vec!["com.magicleap.dcapairing".into()], headset.clone());
         let ctx = egui::Context::default();
-        let w = Window::new(&ctx, Box::new(headset.clone()), Box::new(apps), table, home.clone());
+        let paper = Paper::default();
+        let w = Window::new(&ctx, Box::new(headset.clone()), Box::new(apps), table, home.clone(), Clip::new(Ok(Box::new(paper.clone()))));
         // ML1_WINDOW=small: the smallest size, with the compact step indicator.
         let small = std::env::var("ML1_WINDOW").is_ok_and(|v| v == "small");
         let size = if small { [600.0, 500.0] } else { [820.0, 680.0] };
         let h = Harness::builder().with_size(size).with_step_dt(step_dt).with_context_setup(slate::install).with_pixels_per_point(1.5)
             .with_wait_for_pending_images(false).build_ui_state(|ui, w: &mut Window| w.show(ui), w);
-        Bench { h, headset, pictures: 0, name, _home: Folder(home) }
+        Bench { h, headset, paper, pictures: 0, name, _home: Folder(home) }
     }
 
     fn wait(&mut self, text: &str) {
@@ -478,6 +481,15 @@ fn a_miss_and_a_headset_that_does_not_come_back() {
     b.wait("Hold the two buttons again");
     b.wait("Attempt 1 missed. Press the buttons again.");
     assert!(b.h.query_by_label_contains("Each attempt requires holding the two buttons again").is_some());
+    // The page says what to do. The log has why it missed, and the count of questions, as the report does.
+    assert!(b.h.query_by_label_contains(crate::tests::MISS).is_none());
+    let line = format!("UTC] Attempt 1 missed: {}", crate::tests::MISS);
+    assert!(line.contains("asked 28"));
+    let home = b.h.state().home.clone();
+    let lines = b.h.state().worker.shown().log_lines();
+    assert_eq!(files::session_log(&home, &lines).matches(&line).count(), 1, "{lines:?}");
+    assert!(files::report(&home, &[]).contains(crate::tests::MISS));
+    assert!(!files::session_log(&home, &lines).contains("G0000M000000"));
     b.cable(|c| c.seen = one(Mode::Fastboot, None));
     b.wait("Review changes");
     b.cable(|c| c.seen = one(Mode::Recovery, None));
@@ -821,6 +833,17 @@ fn a_root_shell_for_developers() {
     // The answer stays when the main window goes on, and does not show up there.
     b.h.state_mut().go(Page::Apps);
     b.wait("uid=0(root)");
+    b.click("Copy output");
+    b.wait("Copied");
+    assert!(b.paper.0.lock().unwrap().text.contains("uid=0(root)"));
+    b.paper.0.lock().unwrap().forgets = true;
+    b.click("Copy text");
+    b.wait("Could not copy: the clipboard holds something else");
+    assert!(b.h.query_by_label("Copied").is_none());
+    b.paper.0.lock().unwrap().forgets = false;
+    b.click("Copy text");
+    b.wait("Copied");
+    assert_eq!(b.paper.0.lock().unwrap().text, for_agents());
     b.h.state_mut().tools = false;
     b.h.run_steps(3);
     assert!(b.h.query_by_label_contains("uid=0(root)").is_none());
@@ -1020,6 +1043,14 @@ fn a_backup_at_the_end_of_the_setup() {
     b.cable(|c| c.no_root = false);
     b.click("Try again");
     b.wait("Backed up");
+    b.paper.0.lock().unwrap().forgets = true;
+    b.click("Copy path");
+    b.wait("Could not copy");
+    b.paper.0.lock().unwrap().forgets = false;
+    b.click("Copy path");
+    b.wait("Copied");
+    let dir = b.h.state().worker.shown().last_backup.unwrap();
+    assert_eq!(b.paper.0.lock().unwrap().text, dir.display().to_string());
     b.click("Continue");
     b.wait("Your headset is ready");
     b.wait("Last backup");
@@ -1260,7 +1291,7 @@ fn a_long_backup_says_how_far_it_is() {
     let home = b.h.state().home.join("still");
     let (table, disk) = invented();
     let headset = Headset2(Arc::new(Mutex::new(Cabled { fake: Fake::new(disk), seen: vec![], hold: false, silent: false, asked: 0, swap: false, files: Default::default(), no_root: false, helped: false, offered: 0, sleeps: false, freeze: false, release_override: None, restarts: vec![], refused: false })));
-    let w = Window::new(&egui::Context::default(), Box::new(headset.clone()), Box::new(Home(vec![], headset)), table, home);
+    let w = Window::new(&egui::Context::default(), Box::new(headset.clone()), Box::new(Home(vec![], headset)), table, home, Clip::new(Ok(Box::new(Paper::default()))));
     let mut h = Harness::builder().with_size(if small { [600.0, 500.0] } else { [820.0, 400.0] }).with_context_setup(slate::install).with_pixels_per_point(1.5).build_ui_state(move |ui, w: &mut Window| {
         egui::CentralPanel::default().show(ui, |ui| {
             let mut nav = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect().with_min_y(ui.max_rect().bottom() - 50.0)));
@@ -1392,8 +1423,16 @@ fn session_log_is_timestamped_and_excludes_journals() {
     assert!(b.h.get_by_label("Manage apps").rect().contains(target));
     b.click("Log");
     b.wait("Save log…");
+    // Not "Copied" while it is not true.
+    b.paper.0.lock().unwrap().busy = usize::MAX;
+    b.click("Copy log");
+    b.wait("Could not copy: another program is using the clipboard");
+    assert!(b.h.query_by_label("Copied").is_none());
+    b.paper.0.lock().unwrap().busy = 0;
     b.click("Copy log");
     b.wait("Copied");
+    let copied = b.paper.0.lock().unwrap().text.clone();
+    assert!(copied.contains(" UTC] USB connected") && !copied.contains("G0000M000000"), "{copied}");
     let shown = b.h.state().worker.shown();
     let lines = shown.log_lines();
     assert!(lines.iter().any(|line| line.contains(" UTC] USB connected")));
@@ -1694,6 +1733,13 @@ fn round2_hold_timer_and_live_output_console() {
     b.click("Show session log");
     b.wait("Session log");
     b.wait("Headset setup started");
+    b.paper.0.lock().unwrap().forgets = true;
+    b.click("Copy");
+    b.wait("Could not copy");
+    b.paper.0.lock().unwrap().forgets = false;
+    b.click("Copy");
+    b.wait("Copied");
+    assert!(b.paper.0.lock().unwrap().text.contains("Headset setup started"));
     // Optional 15-second hold timer counts down and cues release.
     // First it leaves time to put the mouse down (issue #2).
     b.click("Start 15s hold timer");
@@ -2010,7 +2056,7 @@ fn footer_agent_and_update_badge_never_overlap_log_at_600px() {
     let headset = Headset2(Arc::new(Mutex::new(Cabled { fake, seen: vec![], hold: false, silent: false, asked: 0, swap: false, files: Default::default(), no_root: false, helped: false, offered: 0, sleeps: false, freeze: false, release_override: None, restarts: vec![], refused: false })));
     let apps = Home(vec!["com.magicleap.dcapairing".into()], headset.clone());
     let ctx = egui::Context::default();
-    let w = Window::new(&ctx, Box::new(headset), Box::new(apps), table, home.clone());
+    let w = Window::new(&ctx, Box::new(headset), Box::new(apps), table, home.clone(), Clip::new(Ok(Box::new(Paper::default()))));
     *w.latest_release.lock().unwrap() = Some(crate::release::Release::from_version((9, 9, 9)));
     let mut h = Harness::builder()
         .with_size([600.0, 500.0])
@@ -2033,4 +2079,16 @@ fn footer_agent_and_update_badge_never_overlap_log_at_600px() {
     let github_rect = h.get_by_label("New release v9.9.9 available on GitHub").rect();
     assert!(agent_rect.left() >= log_rect.right(), "agent {agent_rect:?} overlaps Log {log_rect:?}");
     assert!(github_rect.left() >= agent_rect.right(), "github {github_rect:?} overlaps agent {agent_rect:?}");
+}
+
+#[test]
+fn an_address_that_no_browser_opens_is_copied_and_said() {
+    let mut b = Bench::new("address");
+    let url = release::RELEASES_URL;
+    *b.h.state().unopened.lock().unwrap() = Some(url.into());
+    b.wait("No browser opened. Address copied");
+    assert_eq!(b.paper.0.lock().unwrap().text, url);
+    b.paper.0.lock().unwrap().forgets = true;
+    *b.h.state().unopened.lock().unwrap() = Some(format!("{url}/new"));
+    b.wait(&format!("No browser opened. The address: {url}/new"));
 }

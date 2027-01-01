@@ -104,6 +104,9 @@ pub enum Trouble {
     Torn(usize),
 }
 
+/// As on a real one, so it must arrive in the log as it is.
+pub const MISS: &str = "mark 4 of 10: empty packet 1, twice: Operation timed out (asked 28, sent in 97 s, request 13 Operation timed out after 750 ms)";
+
 pub struct Fake {
     pub disk: Disk,
     pub trouble: Vec<(usize, Trouble)>,
@@ -187,7 +190,7 @@ impl Headset for Fake {
             return Ok(Outcome::Closed("it took nothing".into()));
         }
         if matches!(trouble, Some(Trouble::Closed | Trouble::Miss)) {
-            return Ok(Outcome::Miss("mark 4 of 10".into()));
+            return Ok(Outcome::Miss(MISS.into()));
         }
         if trouble == Some(Trouble::Bare) {
             return Ok(Outcome::Miss(crate::usb::NO_DRIVER.into()));
@@ -841,14 +844,14 @@ fn from_a_running_headset_without_the_buttons() {
     let mut p = Person { from_here: true, ..Default::default() };
     assert!(b.with(&mut p, |e| e.bring(&everything())).unwrap());
     assert_eq!(b.fake.borrow().buttons, 1);
-    assert!(!p.steps.iter().any(|s| matches!(s, Step::Missed(_))));
+    assert!(!p.steps.iter().any(|s| matches!(s, Step::Missed(..))));
     assert!(p.steps.iter().any(|s| matches!(s, Step::Note(t) if t.contains("does not count as a missed attempt"))));
     // It goes, but the way in misses: that one counts, and then it is dark, so the buttons.
     let b = start("from-here-miss", vec![(0, Trouble::Started), (0, Trouble::Miss)]);
     let mut p = Person { from_here: true, ..Default::default() };
     assert!(b.with(&mut p, |e| e.bring(&everything())).unwrap());
     assert_eq!(b.fake.borrow().buttons, 1);
-    assert_eq!(p.steps.iter().filter(|s| matches!(s, Step::Missed(1))).count(), 1);
+    assert_eq!(p.steps.iter().filter(|s| matches!(s, Step::Missed(1, _))).count(), 1);
 
     // Stopping right after a clinging headset must not say it is waiting with a dark display;
     // stopping after an actual miss in recovery mode still must.
@@ -861,7 +864,7 @@ fn from_a_running_headset_without_the_buttons() {
         fn step(&mut self, s: Step) {
             match s {
                 Step::Note(t) if !self.on_miss && t.starts_with(crate::usb::LUMIN_STAYS) => self.stop = true,
-                Step::Missed(_) if self.on_miss => self.stop = true,
+                Step::Missed(..) if self.on_miss => self.stop = true,
                 _ => {}
             }
         }
