@@ -1,5 +1,5 @@
 //! All added apps as files, one after the other, and a list of those that cannot be saved.
-use super::{app::{self, Kept, Trouble, Why}, sha1, size, text, Talk, Watch};
+use super::{app::{self, Kept, Trouble, Why}, sha1, size, take, text, Talk, Watch};
 use crate::{engine::STOPPED, lumin, mldb, words::Now, Res};
 use ml1_mpk::{check, manifest::full_name, tail, zip::Archive};
 use sha1::{Digest, Sha1};
@@ -40,12 +40,14 @@ fn parse(out: &str) -> Res<Look> {
 
 /// One sum over the sums of all files of an installed app, whatever their order. Then its own data.
 /// Without the signed list of scripts: a copy never has the headset's, `sign` makes a new one.
-fn sum_cmd(app: &str) -> String {
-    format!("cd /data/app/{app}&&find . -type f|grep -vxF ./{}|tr '\\n' '\\0'|xargs -0 sha1sum|sort|sha1sum;{}", check::LIST, app::own_cmd(app))
+/// A file that cannot be read is just missing from the sum, and the headset's `xargs` keeps quiet
+/// about it. So N says how many there are. L: how many links.
+pub(super) fn sum_cmd(app: &str) -> String {
+    format!("cd /data/app/{app}&&{{ f() {{ {{ find . -type f||echo BAD; }}|grep -vxF ./{};}};f|tr '\\n' '\\0'|xargs -0 sha1sum|sort|sha1sum;echo \"N $(f|wc -l)\";echo \"L $(find . -type l|wc -l)\"; }};{}", check::LIST, app::own_cmd(app))
 }
 
-/// The same sum for a package on this computer.
-fn sum_of(f: &File) -> Res<String> {
+/// The same sum for a package on this computer, and how many files it is made of.
+fn sum_of(f: &File) -> Res<(String, usize)> {
     let e = |e: ml1_mpk::Error| e.to_string();
     let n = f.metadata().map_err(|e| e.to_string())?.len();
     let end = ml1_mpk::zip::Source::part(f, n - n.min(tail::LONGEST as u64), n.min(tail::LONGEST as u64) as usize).map_err(e)?;
@@ -60,7 +62,7 @@ fn sum_of(f: &File) -> Res<String> {
         lines.push(format!("{}  ./{}\n", crate::hex::to(&s.finalize()), entry.name));
     }
     lines.sort();
-    Ok(sha1(lines.concat().as_bytes()))
+    Ok((sha1(lines.concat().as_bytes()), lines.len()))
 }
 
 /// A file in this folder that holds just this app as it is installed, and that a headset takes. So a
@@ -80,14 +82,16 @@ fn kept(t: &mut Talk, app: &str, to: &Path) -> Res<Option<Kept>> {
     t.watch.now(super::now("Comparing with the copy on this computer", "The headset reads the app again.", None));
     let r = t.root(&sum_cmd(app))?;
     let want = r.split_whitespace().next().unwrap_or("");
+    let count = |c: &str| r.lines().find_map(|l| l.strip_prefix(c)?.trim().parse::<usize>().ok());
+    let (Some(files), Some(links)) = (count("N "), count("L ")) else { return Ok(None) };
     for (path, f) in there {
         t.go_on()?;
-        if want.len() != 40 || !sum_of(&f).is_ok_and(|s| s == want) {
+        if want.len() != 40 || !sum_of(&f).is_ok_and(|(s, n)| s == want && n == files) {
             continue;
         }
         if let Some(c) = check::check(&f, &lumin::known_roots()).ok().filter(|c| c.good()) {
             let bytes = f.metadata().map_err(text(&path))?.len();
-            return Ok(Some(Kept { path, title: full_name(&c.manifest.title, &c.manifest.version), new: false, bytes, own: app::sizes(&r).sum(), text: String::new() }));
+            return Ok(Some(Kept { path, title: full_name(&c.manifest.title, &c.manifest.version), new: false, bytes, own: app::sizes(&r).sum(), links, left: false, text: String::new() }));
         }
     }
     Ok(None)
@@ -130,6 +134,8 @@ pub struct Run {
     /// In the headset's list, but with files in neither place. No headset of ours has such a one, so
     /// what it is, and whether anything is missing then, is not known.
     pub lost: Vec<String>,
+    /// A folder of a copy is still on the headset.
+    pub left: bool,
     /// Why it ended before the last one.
     pub ended: Option<String>,
 }
@@ -174,10 +180,15 @@ impl Run {
         part("Not looked at any more:", self.apps.iter().filter(|a| a.end.is_none()).map(|a| a.app.clone()).collect());
         let own = self.apps.iter().filter_map(|a| a.end.as_ref()?.as_ref().ok()).filter(|k| app::own_data(k.own).is_some()).map(|k| format!("{}: {}", k.title, size(k.own))).collect();
         part("Much data of their own on the headset, which is not in these files: what they saved, and perhaps parts that they downloaded after their first start. Without such parts the file alone may not be enough:", own);
+        let links = self.apps.iter().filter_map(|a| a.end.as_ref()?.as_ref().ok()).filter(|k| k.links > 0).map(|k| format!("{}: {}", k.title, app::no_links(k.links))).collect();
+        part("Saved, but try these first:", links);
         part("Came with the headset, nothing to save:", self.system.clone());
         part("In the headset's list, but found neither among the added apps nor among those of the system:", self.lost.clone());
         if good < self.apps.len() {
             out += "\n\nDo not remove an app that is not saved, unless you have its original .mpk file.";
+        }
+        if self.left {
+            out += "\n\nA folder of a copy is still on the headset. The next copy or backup removes it.";
         }
         if good > 0 {
             out += "\n\nThe files hold the apps, but nothing that was saved in them.";
@@ -196,7 +207,7 @@ pub fn save_all(t: &mut Talk, to: &Path) -> Res<Run> {
     let (system, lost) = listed.into_iter().filter(|a| !look.added.contains_key(a)).partition(|a| look.system.contains(a));
     let mut all: Vec<_> = look.added.into_iter().collect();
     all.sort_by_key(|(_, size)| *size);
-    let mut run = Run { apps: vec![], system, lost, ended: None };
+    let mut run = Run { apps: vec![], system, lost, left: false, ended: None };
     let n = all.len();
     for (i, (app, _)) in all.into_iter().enumerate() {
         if run.ended.is_none() && t.go_on().is_err() {
@@ -212,7 +223,12 @@ pub fn save_all(t: &mut Talk, to: &Path) -> Res<Run> {
             Ok(Some(k)) => Ok(k),
             _ if one.go_on().is_err() => Err(STOPPED.to_string().into()),
             // Also after trouble: the copy itself will tell.
-            _ => app::one(&mut one, &app, to),
+            _ => {
+                let r = app::one(&mut one, &app, to);
+                // Each copy removes what an earlier one left. Trouble does not tell how it was.
+                run.left = r.as_ref().map_or(true, |k| k.left);
+                r
+            }
         };
         (t.held, t.lost, t.away) = (one.held, one.lost, one.away);
         let end = match r {
@@ -233,6 +249,9 @@ pub fn save_all(t: &mut Talk, to: &Path) -> Res<Run> {
             Ok(k) => Some(Ok(k)),
         };
         run.apps.push(One { app, end });
+    }
+    if run.left {
+        run.left = !take::clean(t, run.ended.is_none());
     }
     Ok(run)
 }

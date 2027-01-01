@@ -60,6 +60,10 @@ pub struct Kept {
     pub bytes: u64,
     /// So much data of its own it has on the headset.
     pub own: u64,
+    /// Links in its folder, which no package holds.
+    pub links: usize,
+    /// A folder of the copy may still be on the headset.
+    pub left: bool,
     /// What to tell about it.
     pub text: String,
 }
@@ -87,6 +91,11 @@ pub fn sizes(out: &str) -> impl Iterator<Item = u64> + '_ {
 /// What to say about an app with this much data of its own.
 pub fn own_data(own: u64) -> Option<String> {
     (own > OWN).then(|| format!("The app has {} of data of its own on the headset, which is not in the file: what it saved, and perhaps parts of itself that it downloaded after its first start. Without such parts the file alone may not be enough. Only a backup of the headset holds that data", size(own)))
+}
+
+/// What to say about an app with so many links.
+pub fn no_links(n: usize) -> String {
+    format!("{n} links in the app's folder are not in the file. That is unusual: try the copy before you remove the app")
 }
 
 /// The folder for these files, beside the backups.
@@ -307,15 +316,15 @@ pub fn one(t: &mut Talk, app: &str, to: &Path) -> Result<Kept, Trouble> {
     if let Some(note) = own_data(own) {
         out += &format!("\n\n{note}.");
     }
-    // The second list has everything but links, which no package holds.
+    // The second list has everything but links.
     let links = lists[0].lines().count().saturating_sub(lists[1].lines().count());
     if links > 0 {
-        out += &format!("\n\n{links} links in the app's folder are not in the file. That is unusual: try the copy before you remove the app.");
+        out += &format!("\n\n{}.", no_links(links));
     }
     if !clean {
         out += "\n\nA folder of this copy is still on the headset. The next backup removes it.";
     }
-    Ok(Kept { path, title, new, bytes: data.len() as u64, own, text: out })
+    Ok(Kept { path, title, new, bytes: data.len() as u64, own, links, left: !clean, text: out })
 }
 
 #[cfg(test)]

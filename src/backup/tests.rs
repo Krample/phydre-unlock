@@ -53,6 +53,9 @@ pub struct Fake {
     work: BTreeMap<String, Vec<u8>>,
     staged: BTreeMap<String, Entry>,
     polls: usize,
+    /// A file that it cannot read, and whether what it packed cannot be removed.
+    pub unread: Option<String>,
+    pub stays: bool,
     /// How many copies it began.
     packed: usize,
     result: String,
@@ -100,6 +103,8 @@ impl Default for Fake {
             pulls: vec![],
             holds: 0,
             packed: 0,
+            unread: None,
+            stays: false,
             batches: 0,
             sleepy: false,
             room: (1000, 90_000_000, 8),
@@ -189,10 +194,11 @@ impl Fake {
 
     fn pack_here(&mut self) {
         let list: String = self.files.keys().map(|k| k.clone() + "\n").collect();
-        // The archive has the folders too.
+        let packed: String = self.files.iter().filter(|(_, e)| !e.rights.0.starts_with('l')).map(|(k, _)| k.clone() + "\n").collect();
+        // The archive has the folders too, but no links.
         let mut cpio = vec![];
         let mut c = CpioWriter::new(&mut cpio);
-        for (n, e) in &self.files {
+        for (n, e) in self.files.iter().filter(|(_, e)| !e.rights.0.starts_with('l')) {
             match &e.body {
                 Some(b) => c.file(n, 1, b.len() as u64, &mut &b[..]).unwrap(),
                 None => c.header(n, 0o40755, 1, 0).unwrap(),
@@ -201,7 +207,7 @@ impl Fake {
         c.finish().unwrap();
         let meta = self.files.iter().map(|(p, e)| line(p, e)).collect::<String>();
         let (a, b) = cpio.split_at(1000);
-        let all = vec![("clist", list.clone().into()), ("err", vec![]), ("list", list.into()), ("meta", meta.into()), ("sha1", Self::sums_of(&self.files).into()), ("xaaa", a.to_vec()), ("xaab", b.to_vec())];
+        let all = vec![("clist", packed.into()), ("err", vec![]), ("list", list.into()), ("meta", meta.into()), ("sha1", Self::sums_of(&self.files).into()), ("xaaa", a.to_vec()), ("xaab", b.to_vec())];
         self.result = self.publish("ud", all);
         self.polls = 0;
     }
@@ -309,12 +315,14 @@ impl Fake {
         } else if c.ends_with("echo END") {
             let added = self.files.keys().filter_map(|p| p.strip_prefix("data/app/")?.strip_suffix("/manifest.xml")).map(|a| format!("A {} {a}\n", self.size_of(a)));
             added.chain(self.system.iter().map(|s| format!("S 0 {s}\n"))).collect::<String>() + "END\n"
-        } else if let Some(app) = between(c, "cd /data/app/", "&&find") {
+        } else if let Some(app) = between(c, "cd /data/app/", "&&{ f()") {
             let at = format!("data/app/{app}/");
-            let list = c.contains("|grep -vxF ./digest.sha512.signed|");
-            let mut l: Vec<_> = self.files.iter().filter_map(|(p, e)| Some(format!("{}  ./{}\n", sha1(e.body.as_ref()?), p.strip_prefix(&at).filter(|p| !list || *p != "digest.sha512.signed")?))).collect();
+            let list = c.contains("|grep -vxF ./digest.sha512.signed;}");
+            let mut l: Vec<_> = self.files.iter().filter_map(|(p, e)| Some(format!("{}  ./{}\n", sha1(e.body.as_ref()?), p.strip_prefix(&at).filter(|f| self.unread.as_ref() != Some(p) && (!list || *f != "digest.sha512.signed"))?))).collect();
+            let n = l.len() + self.unread.iter().filter(|p| p.starts_with(&at)).count();
             l.sort();
-            format!("{}  -\n{}", sha1(l.concat().as_bytes()), self.own_of(app))
+            let links = self.files.iter().filter(|(p, e)| p.starts_with(&at) && e.rights.0.starts_with('l')).count();
+            format!("{}  -\nN {n}\nL {links}\n{}", sha1(l.concat().as_bytes()), self.own_of(app))
         } else if c.ends_with("df -k /data|tail -n 1") {
             if c.contains("rm -rf $u $u.pid") {
                 self.left = 0;
@@ -327,6 +335,8 @@ impl Fake {
         } else if c.contains("echo READY") {
             self.polls += 1;
             if self.polls < 3 { "WAIT 1\n".into() } else { format!("READY\n{}", self.result) }
+        } else if c.contains("rm -rf $u $u.pid") && self.stays {
+            String::new()
         } else if c.contains("rm -rf $u $u.pid") {
             self.out.retain(|n, _| !n.starts_with("ud/"));
             "CLEAN\n".into()
@@ -782,6 +792,24 @@ fn all_apps_as_files() {
     assert!(run.apps.iter().any(|a| a.app == INVADERS && matches!(&a.end, Some(Ok(k)) if !k.new)) && run.text(&to).contains("still the same:"));
     assert_eq!(b.fake.packed - before_it, 2, "only those that cannot be saved are tried again");
     b.fake.files.insert(list.clone(), before[&list].clone());
+
+    // One more file than in the copy, and the headset cannot read it: that is not the same app. And
+    // what has to be said about a single copy is also in the list.
+    let more = format!("data/app/{INVADERS}/bin/more.js");
+    b.fake.files.insert(more.clone(), entry("-rw-r--r--", Some(b"1")));
+    b.fake.unread = Some(more.clone());
+    b.fake.stays = true;
+    let run = all(&mut b).unwrap();
+    assert!(run.apps.iter().any(|a| a.app == INVADERS && matches!(&a.end, Some(Ok(k)) if k.new)), "{}", run.text(&to));
+    assert!(run.left && run.text(&to).contains("still on the headset"));
+    (b.fake.unread, b.fake.stays) = (None, false);
+    b.fake.files.remove(&more);
+    b.fake.files.insert(format!("data/app/{INVADERS}/link"), Entry { body: None, ..entry("lrwxrwxrwx", None) });
+    for _ in 0..2 {
+        let run = all(&mut b).unwrap();
+        assert!(!run.left && run.text(&to).contains("try these first:\n  App 6 0.2.0: 1 links"), "{}", run.text(&to));
+    }
+    b.fake.files.remove(&format!("data/app/{INVADERS}/link"));
     assert!(b.fake.files == before && b.fake.is_clean());
 }
 
