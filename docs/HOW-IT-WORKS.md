@@ -5,7 +5,7 @@ Magic Leap has shut down the servers that a Magic Leap One needs for its first-t
 Phydre Unlock gets past those walls offline from a single Linux or Windows PC over a USB-C cable, without encryption keys, a firmware dump, a developer account, or a second headset. It builds on prior community work by **EliseZeroTwo** (`tx2hax`) and **Microreal** (`ml1-sideloading-javascripts-mpk`).
 
 > [!NOTE]
-> This page explains the design. Phydre has completed the full unlock on one real headset, six times, the last two times with version `0.8.0`, once from Linux and once from Windows 11. `0.8.3` does the same to a 0.98.35 headset; it had not run on one when this page was written. Read [STATUS.md](STATUS.md) for what is proven on hardware versus simulated, and [SAFETY.md](SAFETY.md) for what can go wrong, before trying anything.
+> This page explains the design. Phydre has completed the full unlock on two headsets of a user, with `0.8.2`, and on one of ours, six times, the last two times with version `0.8.0`, once from Linux and once from Windows 11. `0.8.3` does the same to a 0.98.35 headset; it has changed none yet. Read [STATUS.md](STATUS.md) for what is proven on hardware versus simulated, and [SAFETY.md](SAFETY.md) for what can go wrong, before trying anything.
 
 ## Contents
 

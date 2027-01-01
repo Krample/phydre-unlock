@@ -301,7 +301,7 @@ fn with_root(l: &mut Cable, me: &Me, f: impl FnOnce(&mut Talk, &About) -> Res<()
     let _turn = me.turn()?;
     println!("Put the headset on and keep it awake at its home menu.");
     let serial = l.serial()?;
-    lumin::finish(l, true, &mut |t| println!("{t}"))?;
+    lumin::finish(l, true, &mut |t| println!("{t}"), &|| false)?;
     let about = About::load(&files::records(), &serial, "");
     // So that a report knows which number to leave out.
     about.save(&files::records());
@@ -566,7 +566,7 @@ fn work(args: &[String], me: &Me) -> Res<()> {
     let goal = match words[..] {
         ["finish"] => {
             println!("Put the headset on and keep it awake at its home menu.");
-            lumin::finish(&mut l, on("--root"), &mut |t| println!("{t}"))?;
+            lumin::finish(&mut l, on("--root"), &mut |t| println!("{t}"), &|| false)?;
             return print(if on("--root") { "Everything works. Make a backup now: phydre backup" } else { "Everything works. Try: phydre first-app" }.into());
         }
         ["pair"] => {

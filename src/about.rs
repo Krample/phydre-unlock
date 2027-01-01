@@ -36,9 +36,19 @@ pub fn fits(release: &str) -> bool {
 pub fn other_edition(release: &str) -> &'static str {
     if release.contains(":0.98.35/") && !fits(release) {
         ", and only the build A4C.220708.01 of the Creator Edition. The business edition (A4D) has the same number, but these changes were not made for it"
+    } else if release.contains("/A4D.") {
+        ", and only the build A4C.220708.01 of the Creator Edition. This one is a build of the business edition (A4D)"
     } else {
         ""
     }
+}
+
+/// In every refusal that lies in the headset's system. The window then offers no second try.
+pub const FINAL: &str = "Phydre cannot unlock this headset as it is, and trying again will not change that. A report helps us with other releases";
+
+/// Why this program changes nothing on a headset with this release.
+pub fn refusal(release: &str) -> String {
+    format!("this headset runs {release}. Only 0.98.35 is supported{}. Nothing was changed. {FINAL}", other_edition(release))
 }
 
 /// "0.98.35" and "A4C.220708.01" from ml/phaedra_full/phaedra:0.98.35/A4C.220708.01/78:user/...
@@ -129,6 +139,7 @@ mod tests {
         assert!(fits(R) && !fits("ml/phaedra_full/phaedra:0.98.30/A4C.1/1:user/release-keys"));
         assert_eq!(other_edition(R), "");
         assert_eq!(other_edition("ml/phaedra_full/phaedra:0.98.30/A4C.1/1:user/release-keys"), "");
+        assert!(refusal("ml/phaedrax_full/phaedra:0.98.36/A4D.220708.04/81:user/release-keys").contains("build of the business edition"));
         assert!(other_edition("ml/phaedra_full/phaedra:0.98.35/A4D.220708.01/78:user/release-keys").contains("business edition"));
         for bad in ["", "ml", "ml:", "ml:0.98.35", "ml:/x"] {
             assert_eq!(version(bad), None, "{bad}");

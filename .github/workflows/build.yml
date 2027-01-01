@@ -75,7 +75,7 @@ jobs:
               esac
             done
             echo ""
-            echo "**Linux is the better tested choice.** On Windows two unlocks, an undo, a backup of data and calibration, and installing and saving script apps ran with a real headset, on one Windows 11 computer. The first setup of a new headset, auto-pair mode, a restore, native and store apps, a backup of partitions and Windows 10 were never tried there with a real one. Windows also hung and crashed once at a restart after an unlock with an earlier version (0x9F); the headset was fine. Windows was waiting for the headset's leftover USB entry, held by its driver WinUSB; why is not known. Save your open work before you begin."
+            echo "**Linux is the better tested choice.** On Windows two unlocks, an undo, a backup of data and calibration, and installing and saving script apps ran with a real headset, on one Windows 11 computer. One user unlocked two headsets on Windows 10, with auto-pair mode on one of them. A restore, installing native and store apps, and a backup of partitions were never tried on Windows with a real one. Windows also hung and crashed once at a restart after an unlock with an earlier version (0x9F); the headset was fine. Windows was waiting for the headset's leftover USB entry, held by its driver WinUSB; why is not known. Save your open work before you begin."
             echo ""
             echo "**This version on a real headset:** TO FILL IN before publishing."
             echo ""

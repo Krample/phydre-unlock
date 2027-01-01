@@ -258,6 +258,18 @@ impl Bench {
         panic!("\"{text}\" never came; log: {:?}", self.h.state().worker.shown().log);
     }
 
+    /// The list of apps is there a moment before the work that fetched it is done, and the buttons need that.
+    fn idle(&mut self) {
+        for _ in 0..400 {
+            self.h.step();
+            if self.h.state().worker.shown().busy.is_none() {
+                return self.h.step();
+            }
+            sleep(Duration::from_millis(20));
+        }
+        panic!("never done; log: {:?}", self.h.state().worker.shown().log);
+    }
+
     fn wait_log(&mut self, text: &str) {
         for _ in 0..400 {
             self.h.step();
@@ -401,7 +413,7 @@ fn a_new_headset_from_the_first_click_to_an_app() {
     b.cable(|c| c.seen = one(Mode::Lumin, None));
     b.wait("Put the headset on");
     b.wait("Lumin OS 0.98.35");
-    assert_eq!(b.headset.0.lock().unwrap().asked, 0, "not before it trusts us");
+    assert_eq!(b.headset.0.lock().unwrap().asked, 1, "once, right after it began to trust us");
     b.click("I see the home menu");
     // Opting out bypasses the optional step and leaves root access off.
     assert!(!b.h.state().root);
@@ -652,12 +664,65 @@ fn a_finished_headset_needs_no_setup() {
     // Straight to the apps, without the page that asks for the home menu.
     b.click("Manage apps");
     b.wait("com.magicleap.dcapairing");
+    b.idle();
     b.click("Back");
     // Half changed: that comes first.
     let mark = b.h.state().home.join("G0000M000000").join(files::UNFINISHED);
     std::fs::write(mark, "").unwrap();
     b.wait("Do not turn on this headset yet");
     b.h.get_by_label("Resume setup");
+}
+
+/// Both could only be waited for before (a user's report, 2026-12-31).
+#[test]
+fn connecting_and_copying_an_app_can_be_stopped() {
+    let mut b = Bench::new("stop-connect");
+    b.h.state_mut().root = true;
+    b.cable(|c| (c.seen, c.hold, c.no_root) = (one(Mode::Lumin, None), true, true));
+    b.click("Manage apps");
+    b.wait("G0000M000000");
+    b.click("I see the home menu");
+    b.wait("Paired. Checking root access.");
+    b.click("Stop");
+    b.wait("Stopping. This can take up to 90 seconds");
+    b.cable(|c| c.hold = false);
+    // Back to the question, and no error.
+    b.wait("I see the home menu");
+    assert!(b.h.query_by_label_contains("Connection failed").is_none() && b.h.state().worker.shown().done.is_none());
+
+    b.cable(|c| c.no_root = false);
+    b.click("I see the home menu");
+    b.wait("Your headset is ready");
+    b.click("Install test app (Desk Timer)");
+    b.wait("Desk Timer 0.2.0 installed");
+    let made = lumin::prepare(lumin::first_app().unwrap()).unwrap();
+    b.cable(|c| (c.files.add_app(lumin::FIRST, &made.data), c.hold = true).1);
+    let to = b.h.state().home.join("copies");
+    b.h.state_mut().folder = to.clone();
+    // The last row is the app of the root shell, which has no copy.
+    b.click_nth("Save a copy", 0);
+    b.wait("Stop copying");
+    b.click("Stop copying");
+    b.wait("Stopping safely…");
+    b.cable(|c| c.hold = false);
+    b.wait("Stopped.");
+    assert!(b.h.query_by_label("Action failed").is_none() && !to.join("Apps").join("Desk Timer 0.2.0.mpk").exists());
+    b.cable(|c| assert!(c.files.is_clean()));
+}
+
+/// A user's headset came and went every few seconds; the window only blinked.
+#[test]
+fn an_unsteady_cable_gets_advice() {
+    let mut b = Bench::new("shaky");
+    b.click("Manage apps");
+    for _ in 0..4 {
+        assert!(b.h.query_by_label_contains("keeps dropping").is_none());
+        b.cable(|c| c.seen = one(Mode::Lumin, None));
+        b.wait("Put the headset on");
+        b.cable(|c| c.seen = vec![]);
+        b.wait("Connect your headset");
+    }
+    b.wait("The USB connection keeps dropping");
 }
 
 /// What an app has saved is lost with it, so the second half of a double click must not say yes.
@@ -1448,6 +1513,69 @@ fn a_trusted_headset_needs_no_buttons() {
     assert!(c.fake.disk == before);
 }
 
+/// A headset that trusts this computer names its release, so nobody has to hold buttons for nothing.
+#[test]
+fn a_running_headset_of_another_release_is_refused_before_the_buttons() {
+    let release = "ml/phaedrax_full/phaedra:0.98.36/A4D.220708.04/81:user/release-keys";
+    let mut b = Bench::new("early-release");
+    b.cable(|c| {
+        c.release_override = Some(release.into());
+        c.seen = one(Mode::Lumin, None);
+    });
+    b.wait("G0000M000000");
+    b.h.state_mut().worker.start(Task::Unlock { setup: true, root: false });
+    b.wait("Only 0.98.35 is supported");
+    b.wait("business edition");
+    b.h.get_by_label("Save report…");
+    assert!(b.h.query_by_label("Try again").is_none(), "it cannot help");
+    let s = b.h.state().worker.shown();
+    assert!(s.log.iter().all(|l| !l.text.contains("two buttons")) && s.log.iter().any(|l| l.text.contains(release)));
+    let home = b.h.state().home.clone();
+    assert_eq!(About::load(&home, "G0000M000000", "").release.as_deref(), Some(release), "for the report");
+    // Something half done has to be finished all the same, and testers may compare the blocks.
+    let mark = home.join("G0000M000000").join(files::UNFINISHED);
+    std::fs::write(&mark, "").unwrap();
+    b.h.state_mut().worker.start(Task::Unlock { setup: true, root: false });
+    b.wait("Turn off the headset");
+    b.h.state_mut().worker.stop();
+    b.wait("Do not turn on this headset yet");
+    std::fs::remove_file(&mark).unwrap();
+    b.h.state_mut().worker.set_allow_untested(true);
+    b.h.state_mut().worker.start(Task::Unlock { setup: true, root: false });
+    b.wait("Turn off the headset");
+    b.click("Stop");
+    b.wait("Stopped");
+}
+
+/// A user pressed "Try again" four times while the headset waited in fastboot.
+#[test]
+fn a_failed_connection_shows_when_the_headset_is_not_running() {
+    let mut b = Bench::new("connect-fastboot");
+    b.cable(|c| c.seen = one(Mode::Lumin, None));
+    b.wait("G0000M000000");
+    b.click("Manage apps");
+    b.wait("Put the headset on");
+    b.h.state_mut().root = true;
+    b.cable(|c| c.no_root = true);
+    b.click("I see the home menu");
+    b.wait("Connected, but root access did not respond");
+    b.cable(|c| c.seen = one(Mode::Fastboot, None));
+    b.pause(6.5);
+    b.wait("Start the headset");
+    assert!(b.h.query_by_label("Try again").is_none());
+    b.cable(|c| c.seen = one(Mode::Lumin, None));
+    b.wait("Put the headset on");
+    // Without a question in the headset the pairing help stays within reach.
+    b.cable(|c| c.silent = true);
+    b.click("I see the home menu");
+    b.wait("No prompt in the headset?");
+    b.cable(|c| c.seen = one(Mode::Fastboot, None));
+    b.wait("Headset in fastboot");
+    b.pause(6.5);
+    assert!(b.h.state().dark.is_some(), "it was seen");
+    b.h.get_by_label("Enable auto-pair mode");
+}
+
 #[test]
 fn round1_unsupported_os_blocks_setup_only() {
     let mut b = Bench::new("r1-unsupported-os");
@@ -1567,17 +1695,32 @@ fn round2_hold_timer_and_live_output_console() {
     b.wait("Session log");
     b.wait("Headset setup started");
     // Optional 15-second hold timer counts down and cues release.
+    // First it leaves time to put the mouse down (issue #2).
     b.click("Start 15s hold timer");
+    b.wait("Start holding both buttons in 3…");
+    b.picture();
+    // Not while the words change: that moves the button away from the click.
+    b.wait("Keep holding…");
+    b.click("Reset");
+    b.click("Start 15s hold timer");
+    b.pause(1.5);
+    b.wait("Start holding both buttons in");
+    assert!(b.h.query_by_label_contains("Keep holding…").is_none());
+    b.pause(1.6);
+    b.wait("Now! Hold both buttons…");
+    b.pause(2.0);
     b.wait("Keep holding…");
     b.picture();
-    b.pause(15.5);
+    b.pause(13.5);
     b.wait("15 seconds! Let go of both buttons now.");
     b.picture();
     b.click("Hide session log");
     b.h.run_steps(4);
     assert!(b.h.query_by_label("Session log").is_none());
+    // The next try begins without the old timer.
     b.click("Stop");
     b.wait("Stopped");
+    assert!(b.h.state().hold_timer.is_none());
 }
 
 #[test]
@@ -1646,6 +1789,7 @@ fn round3_stale_apps_cleared_on_disconnect_and_swap() {
     b.wait("This headset is already set up");
     b.click("Manage apps");
     b.wait("com.magicleap.dcapairing");
+    b.idle();
     b.click("Install Desk Timer (test app)");
     b.wait("com.local.desktimer");
     // Disconnect: stale app list clears immediately and banner shows.
@@ -1672,8 +1816,10 @@ fn round3_apps_overwrite_confirmation() {
     b.wait("This headset is already set up");
     b.click("Manage apps");
     b.wait("com.magicleap.dcapairing");
+    b.idle();
     b.click("Install Desk Timer (test app)");
     b.wait("com.local.desktimer");
+    b.idle();
     // Drop Desk Timer .mpk again while com.local.desktimer is already installed.
     let mpk = home.join("desktimer.mpk");
     std::fs::write(&mpk, crate::lumin::first_app().unwrap()).unwrap();

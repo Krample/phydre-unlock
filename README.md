@@ -15,11 +15,11 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 
 > [!CAUTION]
 > **Read before using.** Phydre Unlock modifies the headset's system partition through its Tegra X2 recovery mode, and Magic Leap no longer repairs these headsets.
-> - The underlying patches have run on **6 real headsets** (app patches on 6, OOBE setup bypass on 2 factory-new units, root shell on 2).
-> - **Phydre Unlock itself has unlocked 1 real headset so far**, six times: four times from Linux, first when it was factory-new and then after an undo, and twice from one Windows 11 computer, each time after an undo.
-> - **`0.8.2` was the first public version.** `0.8.3` does to a 0.98.35 headset what `0.8.0` did, which was never published and ran on that one headset from Linux and from Windows 11: undo, a new unlock with root, installing an app, and a backup. `0.8.1`, also never published, never changed the system: from Windows it read that headset twice and installed a script app over its older version. When this page was written, `0.8.3` itself had not run on a headset yet; the release notes say whether it has since. `undo --as-shipped` and a headset on system B ran only on the computer.
+> - The underlying patches have run on **8 real headsets**: 6 that we have records of and 2 from a user's report. (Of the 6: app patches on 6, OOBE setup bypass on 2 factory-new units, root shell on 2).
+> - **Phydre Unlock itself has unlocked 3 real headsets so far.** Two belong to a user, who did it with `0.8.2` on Windows 10 and sent a report. The third is ours, six times: four times from Linux, first when it was factory-new and then after an undo, and twice from one Windows 11 computer, each time after an undo.
+> - **`0.8.2` was the first public version.** `0.8.3` does to a 0.98.35 headset what `0.8.0` did, which was never published and ran on that one headset from Linux and from Windows 11: undo, a new unlock with root, installing an app, and a backup. `0.8.1`, also never published, never changed the system: from Windows it read that headset twice and installed a script app over its older version. `0.8.3` itself has only read headsets so far, and changed none. `undo --as-shipped` ran only on the computer.
 > - **After an undo the headset deletes the script apps that Phydre signed, and their data.** Make a backup first.
-> - **Windows is less tested than Linux.** It ran on one Windows 11 computer. The first setup of a new headset, auto-pair mode and a restore have never run from Windows on a real headset. Windows hung and crashed once while restarting after an unlock with an earlier version. The headset was fine. The crash file names the headset's own USB entry, held by Windows' USB driver WinUSB; why it was held is not known. Save your open work before you begin.
+> - **Windows is less tested than Linux.** It ran on one Windows 11 computer of ours and one Windows 10 computer of a user, where setup and auto-pair mode worked. A restore has never run from Windows on a real headset. Windows hung and crashed once while restarting after an unlock with an earlier version. The headset was fine. The crash file names the headset's own USB entry, held by Windows' USB driver WinUSB; why it was held is not known. Save your open work before you begin.
 > - See [docs/STATUS.md](docs/STATUS.md) for the exact testing record and [docs/SAFETY.md](docs/SAFETY.md) before starting. Use only on a headset you own and can afford to lose.
 
 ---
@@ -32,8 +32,8 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 > #### Lumin OS Firmware Support
 > | Lumin OS Version | Unlock & Apps | Root & Backup | Status |
 > | :--- | :---: | :---: | :--- |
-> | **0.98.35** (`A4C.220708.01`, Slot A) | ✅ Proven | ✅ Proven | **Supported.** Verified on 5 real headsets, 1 of them unlocked end-to-end with Phydre, the others patched with earlier tools. The root channel uses `com.magicleap.dcapairing` since `0.7.0` (proven on 1 real headset, after a full undo and a new unlock). |
-> | **0.98.35** (`A4C.220708.01`, Slot B) | ⬜ Untested | ⬜ Untested | Never tried on 0.98.35 (tested headsets ran Slot A). Phydre says so before you agree to any change. |
+> | **0.98.35** (`A4C.220708.01`, Slot A) | ✅ Proven | ✅ Proven | **Supported.** Verified on 6 real headsets, 2 of them unlocked end-to-end with Phydre (one of these from a user's report), the others patched with earlier tools. The root channel uses `com.magicleap.dcapairing` since `0.7.0` (proven on 1 real headset, after a full undo and a new unlock). |
+> | **0.98.35** (`A4C.220708.01`, Slot B) | 🟡 Partial | ⬜ Unconfirmed | One user's headset, unlocked with `0.8.2` on Windows 10: it started normally and paired. Whether root answered there cannot be told from the report. Phydre says so before you agree to any change. |
 > | **0.98.33** | ⬜ Untested | ⬜ Untested | Never tried on a headset. Blocked by default; Phydre has no patch table for it. |
 > | **0.98.30** (`--older` CLI flag) | 🟡 Partial | ⬜ Untested | Blocked by default. App patches worked on 1 real headset (Slot B) with an earlier tool. Phydre itself was never tried there, and root by no tool. |
 > | **0.98.20** | ⬜ Untested | ⬜ Untested | Never tried on a headset. Blocked by default; Phydre has no patch table for it. |
@@ -49,14 +49,14 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 > | :--- | :--- | :---: | :--- |
 > | **Linux (`x86_64`)** | GUI + CLI (single binary) | ✅ Proven | Full unlock, undo, pairing, apps, root shell, backups, and single-file restore verified on real hardware. Direct USB port required. |
 > | **Windows 11 (`x86_64`)** | GUI `.exe` + CLI `.zip` | 🟡 Partial | Unlock with root, undo, pairing, installing a script app, saving one (the file was checked, not installed), root shell, backup of data and calibration, system check, and restart ran on real hardware, on one PC. The first setup of a new headset, restore, auto-pair, native or store apps, and a backup of partitions never did. Windows crashed once while restarting after an unlock (cause only partly known). |
-> | **Windows 10 (`x86_64`)** | GUI `.exe` + CLI `.zip` | ⬜ Untested | Uses the same WinUSB path as Windows 11, but has not been tested on real hardware yet. |
-> | **macOS / ARM64 / VMs / USB Hubs** | None | ❌ Not supported | No macOS or ARM64 builds. Virtual machines and USB hubs have not been tried with a real headset; recovery mode depends on exact USB behavior, so do not count on them. |
+> | **Windows 10 (`x86_64`)** | GUI `.exe` + CLI `.zip` | 🟡 Partial | One user's computer (21H2), with `0.8.2`, from their report: the unlock with root on two headsets, pairing, auto-pair mode, root shell on at least one of them, and saving apps. Undo and restore were never tried there, and no backup was made: the headset was too full. |
+> | **macOS / ARM64 / VMs / USB Hubs** | None | ❌ Not supported | No macOS or ARM64 builds. Virtual machines have not been tried with a real headset, and setup, undo and checks not through a USB hub: recovery mode depends on exact USB behavior, so do not count on them. One user copied apps through a hub. |
 >
 > #### Feature Progress
 > | Feature | Status | Details |
 > | :--- | :---: | :--- |
 > | **Offline setup & OOBE bypass** | ✅ Proven (Linux) / 🧪 Simulated (Win 11) | Bypasses the dead Wi-Fi / Magic Leap ID setup wall. |
-> | **Unlock with root** | ✅ Proven (Linux & Win 11) | One real headset, six times: four from Linux, two from one Windows 11 computer. |
+> | **Unlock with root** | ✅ Proven (Linux & Win 11) / 🟡 Partial (Win 10) | One real headset of ours, six times: four from Linux, two from one Windows 11 computer. Two headsets of a user, once each, from Windows 10. |
 > | **App sideloading (`.mpk`)** | ✅ Proven (Linux) / 🟡 Partial (Win 11) | Checks packages, auto-signs script apps, preserves native app signatures. From Windows two script apps were installed on a real headset, one of them only over itself; no native or store app was tried there. |
 > | **Root shell** | ✅ Proven (Linux & Win 11) | Optional; enables backups, restores, and developer commands. |
 > | **Backup (data, calibration)** | ✅ Proven (Linux & Win 11) | Backs up `/data` and the `/persist` calibration. |
@@ -72,7 +72,7 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 ## Requirements
 
 - **Headset:** Magic Leap One or Creator Edition running **Lumin OS 0.98.35, build `A4C.220708.01`** (Phydre checks this automatically and stops on anything else). The business edition calls its build `A4D.220708.01` 0.98.35 too; that one is not supported.
-- **Computer:** 64-bit (`x86_64`) PC running **Linux** or **Windows 10 / 11**. Do not use a virtual machine or a USB hub.
+- **Computer:** 64-bit (`x86_64`) PC running **Linux** or **Windows 10 / 11**. Do not use a virtual machine, or a USB hub for setup, undo and checks.
 - **Cable & charge:** A USB-C **data** cable (short cables work best; many USB-C cables only charge) and a headset charged to at least 50%.
 - **Time:** About 10 minutes for setup, plus 5 minutes for the recommended backup.
 - **Offline:** Keep the headset off the internet. Never connect it to Wi-Fi with internet access.
@@ -85,7 +85,7 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 
 Grab the latest release from the **Releases** page (no installer needed), and verify the SHA-256 checksum against `SHA256SUMS`:
 
-> **Linux is the better tested choice.** Windows works too, with the limits named above: one Windows 11 computer, two unlocks, one undo, and one crash of Windows that is only partly explained. Windows 10 was never tried with a real headset.
+> **Linux is the better tested choice.** Windows works too, with the limits named above: one Windows 11 computer with two unlocks, one undo, and one crash of Windows that is only partly explained, and one Windows 10 computer of a user with two unlocks.
 
 - **Linux (GUI & CLI):** Extract `phydre-unlock-<version>-linux-x86_64.tar.gz` and run `./phydre`. To add it to your `PATH`:
   ```bash

@@ -165,7 +165,8 @@ impl<'a> Talk<'a> {
         self.watch.say(format!("Lost the headset ({why}). Waiting for it."));
         self.lost += 1;
         let again = if self.lost > 1 { format!("Disconnected {} times. ", self.lost) } else { String::new() };
-        let text = format!("{again}Check the cable. If the headset went to sleep, put it on briefly to wake it. The job will resume automatically and nothing is lost.\n\nTo prevent sleep: {NO_SLEEP}");
+        let shaky = if self.lost > 2 { format!("{}\n\n", crate::words::SHAKY) } else { String::new() };
+        let text = format!("{again}{shaky}Check the cable. If the headset went to sleep, put it on briefly to wake it. The job will resume automatically and nothing is lost.\n\nTo prevent sleep: {NO_SLEEP}");
         let start = Instant::now();
         while start.elapsed().as_secs() < if cfg!(test) { 30 } else { 1800 } {
             self.go_on()?;
@@ -232,7 +233,12 @@ impl<'a> Talk<'a> {
 
     /// Free room for /data on the headset, and how much is used: bytes.
     pub fn room(&mut self) -> Res<(u64, u64)> {
-        let r = self.root("df -k /data|tail -n 1")?;
+        self.room_after("")
+    }
+
+    /// The same, after these commands, which may run twice.
+    fn room_after(&mut self, first: &str) -> Res<(u64, u64)> {
+        let r = self.root(&format!("{first}df -k /data|tail -n 1"))?;
         let n = |i: usize| r.split_whitespace().nth(i).and_then(|w| w.parse::<u64>().ok()).map(|k| k * 1024);
         n(3).zip(n(2)).ok_or(format!("cannot read the headset's free room: {}", r.trim()))
     }

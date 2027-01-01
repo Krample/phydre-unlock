@@ -123,6 +123,16 @@ fn finished(answer: &[u8], job: &Job) -> bool {
     capture::lines(answer).last().is_some_and(|l| format!("ML1 {l}") == job.receipt())
 }
 
+/// The highest number of a try in the journal, from lines like "1798743242 013 read: program …".
+pub(crate) fn last_try(journal: &str) -> Option<u32> {
+    let number = |l: &str| {
+        let mut w = l.split(' ');
+        let (time, n, label) = (w.next()?, w.next()?, w.next()?);
+        (time.parse::<u64>().is_ok() && n.len() >= 3 && matches!(label, "read:" | "change:")).then(|| n.parse().ok())?
+    };
+    journal.lines().filter_map(number).max()
+}
+
 fn io<T>(r: std::io::Result<T>) -> Res<T> {
     r.map_err(|e| format!("cannot keep the records: {e}"))
 }
@@ -267,8 +277,9 @@ impl<'a> Engine<'a> {
             self.serial = serial;
             self.ui.headset(&self.serial, None);
             io(fs::create_dir_all(self.dir()))?;
-            // Sessions of earlier runs keep their numbers.
-            self.count = io(fs::read_dir(self.dir()))?.flatten().filter_map(|e| e.file_name().to_str()?.get(..3)?.parse().ok()).max().unwrap_or(0);
+            // Sessions of earlier runs keep their numbers. A miss leaves no file, only its line in the journal.
+            let files = io(fs::read_dir(self.dir()))?.flatten().filter_map(|e| e.file_name().to_str()?.get(..3)?.parse().ok()).max();
+            self.count = files.max(fs::read_to_string(self.dir().join("journal.txt")).ok().and_then(|j| last_try(&j))).unwrap_or(0);
             let _ = self.note(&format!(
                 "Phydre {}, {}, untested releases allowed: {}, --older: {}",
                 env!("CARGO_PKG_VERSION"),
@@ -433,10 +444,10 @@ impl<'a> Engine<'a> {
             let _ = self.note(&format!("{short}, system {}, mode {}, identity {}", system.slot.letter(), notes.mode, system.fingerprint()));
             let _ = self.note(&plan::journal_compare(&system, self.table));
             if !self.allow_untested {
-                return Err(format!("{short}; this release is not supported. Nothing was changed"));
+                return Err(format!("{short}; this release is not supported. Nothing was changed. {}", about::FINAL));
             }
             let text = plan::compare(&system, self.table);
-            return Err(format!("{short}, so this program only compared it. {text}. Nothing was changed"));
+            return Err(format!("{short}, so this program only compared it: {text}. Nothing was changed. {}", about::FINAL));
         };
         self.note(&format!("release {release}, system {}, mode {}, identity {}", system.slot.letter(), notes.mode, system.fingerprint()))?;
         // Also told if it does not fit: then above all.
@@ -447,7 +458,7 @@ impl<'a> Engine<'a> {
         let prior_release = fs::read_to_string(self.release_file()).ok().is_some_and(|r| r.trim() == release);
         let allow_prior = prior_release && (self.mark().exists() || matches!(goal, Some(Goal::Off(_) | Goal::Undone | Goal::AsShipped)));
         if !(about::fits(&release) || self.older && release.contains(":0.98.30/") || self.allow_untested || allow_prior) {
-            return Err(format!("this headset runs {release}. Only 0.98.35 is supported{}. Nothing was changed", about::other_edition(&release)));
+            return Err(about::refusal(&release));
         }
         if goal.is_some() {
             io(fs::write(self.release_file(), &release))?;
@@ -485,8 +496,9 @@ impl<'a> Engine<'a> {
         let bad = plan::strangers(&v.system, self.table);
         if bad.len() > 1 {
             return Err(format!(
-                "{}; those blocks are neither the shipped nor the patched ones. Another release or another tool's change; nothing will be written",
-                plan::compare(&v.system, self.table)
+                "{}; those blocks are neither the shipped nor the patched ones. Another release or another tool's change; nothing will be written. {}",
+                plan::compare(&v.system, self.table),
+                about::FINAL
             ));
         }
         let kept = self.kept(v.system.slot)?;
