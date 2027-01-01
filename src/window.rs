@@ -1258,20 +1258,6 @@ impl Window {
                 };
                 ui.label(text);
             });
-            // Each app below has a "Stop" of its own, so these say what they stop.
-            let what = match t {
-                Task::SaveApp { .. } => Some("Stop copying"),
-                Task::Apps | Task::Finish(_) => Some("Stop connecting"),
-                _ => None,
-            };
-            if let Some(what) = what {
-                if self.stopping {
-                    ui.weak("Stopping safely…");
-                } else if button(ui, what) {
-                    self.worker.stop();
-                    self.stopping = true;
-                }
-            }
         }
         if let Some((path, pkg, title, ver)) = self.pending_replace.clone() {
             callout(ui, Badge::Warning, "Replace installed app?", |ui| {
@@ -1340,9 +1326,25 @@ impl Window {
                 self.worker.start(Task::Apps);
             }
         });
-        if back(nav, "Back") {
-            self.go(Page::Start);
-        }
+        // Each app has a "Stop" of its own, so these say what they stop. Down here nothing moves when they go.
+        let what = match &s.busy {
+            Some(Task::SaveApp { .. }) => Some("Stop copying"),
+            Some(Task::Apps | Task::Finish(_)) => Some("Stop connecting"),
+            _ => None,
+        };
+        nav.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if let Some(what) = what {
+                if self.stopping {
+                    ui.weak("Stopping safely…");
+                } else if button(ui, what) {
+                    self.worker.stop();
+                    self.stopping = true;
+                }
+            }
+            if back(ui, "Back") {
+                self.go(Page::Start);
+            }
+        });
         if s.apps.is_empty() && free {
             ui.add_space(6.0);
             ui.weak("No apps listed yet. Click Refresh or drop an .mpk file above.");

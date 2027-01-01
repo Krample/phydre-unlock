@@ -258,6 +258,18 @@ impl Bench {
         panic!("\"{text}\" never came; log: {:?}", self.h.state().worker.shown().log);
     }
 
+    /// The list of apps is there a moment before the work that fetched it is done, and the buttons need that.
+    fn idle(&mut self) {
+        for _ in 0..400 {
+            self.h.step();
+            if self.h.state().worker.shown().busy.is_none() {
+                return self.h.step();
+            }
+            sleep(Duration::from_millis(20));
+        }
+        panic!("never done; log: {:?}", self.h.state().worker.shown().log);
+    }
+
     fn wait_log(&mut self, text: &str) {
         for _ in 0..400 {
             self.h.step();
@@ -652,6 +664,7 @@ fn a_finished_headset_needs_no_setup() {
     // Straight to the apps, without the page that asks for the home menu.
     b.click("Manage apps");
     b.wait("com.magicleap.dcapairing");
+    b.idle();
     b.click("Back");
     // Half changed: that comes first.
     let mark = b.h.state().home.join("G0000M000000").join(files::UNFINISHED);
@@ -1776,6 +1789,7 @@ fn round3_stale_apps_cleared_on_disconnect_and_swap() {
     b.wait("This headset is already set up");
     b.click("Manage apps");
     b.wait("com.magicleap.dcapairing");
+    b.idle();
     b.click("Install Desk Timer (test app)");
     b.wait("com.local.desktimer");
     // Disconnect: stale app list clears immediately and banner shows.
@@ -1802,8 +1816,10 @@ fn round3_apps_overwrite_confirmation() {
     b.wait("This headset is already set up");
     b.click("Manage apps");
     b.wait("com.magicleap.dcapairing");
+    b.idle();
     b.click("Install Desk Timer (test app)");
     b.wait("com.local.desktimer");
+    b.idle();
     // Drop Desk Timer .mpk again while com.local.desktimer is already installed.
     let mpk = home.join("desktimer.mpk");
     std::fs::write(&mpk, crate::lumin::first_app().unwrap()).unwrap();
