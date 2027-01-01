@@ -362,41 +362,42 @@ pub fn run(t: &mut Talk, from: &Saved, what: What, about: &About, home: &Path, r
     Ok((true, format!("{done} restored and verified against the backup. Previous files were saved to:\n{}{left}{}\n\nRestart the headset now so running apps load the restored files.", kept.dir.display(), open_still())))
 }
 
-/// Returns `true` if a verified restore of `(from, what)` covers the interrupted restore recorded in `mark`.
-fn marker_covered(mark: &Path, from: &Saved, what: What) -> bool {
-    let raw = fs::read_to_string(mark).unwrap_or_default();
-    if raw.trim().is_empty() {
-        // Legacy empty marker: only clear on a full (data + calibration) verified restore.
-        return !what.calibration && !from.before;
-    }
-    let mut rec_dir = None;
-    let mut rec_cal = None;
-    for line in raw.lines() {
-        if let Some((k, v)) = line.split_once('=') {
-            match k.trim() {
-                "dir" => rec_dir = Some(v.trim()),
-                "calibration" => rec_cal = Some(v.trim() == "true"),
-                _ => {}
-            }
-        }
-    }
-    let cur_dir = from.dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    let same_dir = rec_dir.is_some_and(|d| d == cur_dir);
-    let covers_scope = !what.calibration || rec_cal == Some(true);
-    same_dir && covers_scope
+/// What the marker says about the restore that was cut off.
+struct Mark {
+    /// Empty if it was more than one: then no backup alone is "the same" any more.
+    dir: String,
+    calibration: bool,
+    in_use: bool,
 }
 
-/// Is the restore that was cut off finished once this one is? Any whole backup can do that, so that
-/// nobody is stuck without the first one. But not while files are left out that the first one wanted
-/// to replace although they were in use. Old markers do not say that.
+impl Mark {
+    fn of(from: &Saved, what: What) -> Mark {
+        Mark { dir: from.dir.file_name().and_then(|n| n.to_str()).unwrap_or("").into(), calibration: what.calibration, in_use: what.in_use }
+    }
+
+    /// What an old marker does not say counts as wanted.
+    fn read(raw: &str) -> Mark {
+        let value = |key: &str| raw.lines().filter_map(|l| l.split_once('=')).find(|(k, _)| k.trim() == key).map(|(_, v)| v.trim());
+        Mark { dir: value("dir").unwrap_or("").into(), calibration: value("calibration") == Some("true"), in_use: value("in_use") != Some("false") }
+    }
+
+    /// Both are open: nothing that one of them wanted may be forgotten.
+    fn and(self, other: Mark) -> Mark {
+        let dir = if self.dir == other.dir { self.dir } else { String::new() };
+        Mark { dir, calibration: self.calibration && other.calibration, in_use: self.in_use || other.in_use }
+    }
+
+    fn text(&self) -> String {
+        format!("dir={}\ncalibration={}\nin_use={}\n", self.dir, self.calibration, self.in_use)
+    }
+}
+
+/// Is the restore that was cut off finished once this one is? Any backup that holds everything can do
+/// that, so that nobody is stuck without the first one. But not while files are left out that the first
+/// one wanted to replace although they were in use.
 fn finishes(mark: &Path, from: &Saved, what: What, in_use: usize) -> bool {
-    let whole = !what.calibration && !from.before;
-    (whole || marker_covered(mark, from, what)) && (in_use == 0 || fs::read_to_string(mark).is_ok_and(|m| m.lines().any(|l| l.trim() == "in_use=false")))
-}
-
-fn marker_body(from: &Saved, what: What) -> String {
-    let dir = from.dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    format!("dir={dir}\ncalibration={}\nin_use={}\n", what.calibration, what.in_use)
+    let (open, this) = (Mark::read(&fs::read_to_string(mark).unwrap_or_default()), Mark::of(from, what));
+    (!this.calibration || open.calibration) && (!from.before || !open.dir.is_empty() && open.dir == this.dir) && (in_use == 0 || !open.in_use)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -441,11 +442,13 @@ fn change(t: &mut Talk, set: &Set, p: &Plan, before: &Got, sc: &Scope, about: &A
     // From here on it goes through to the end.
     let mark = home.join(&t.serial).join(CUT_OFF);
     let finishes = !mark.exists() || finishes(&mark, from, what, p.skipped.get(&plan::Skip::Open).map_or(0, Vec::len));
-    // If an earlier one stays unfinished after this, its marker stays too, also if this one is cut off:
-    // what it still needs must not be forgotten.
-    if finishes {
-        crate::files::replace(&mark, &marker_body(from, what)).map_err(text(&mark))?;
-    }
+    // If this one is cut off as well, both are open.
+    let earlier = if mark.exists() { Some(fs::read_to_string(&mark).map_err(text(&mark))?) } else { None };
+    let both = match &earlier {
+        Some(raw) => Mark::read(raw).and(Mark::of(from, what)),
+        None => Mark::of(from, what),
+    };
+    crate::files::replace(&mark, &both.text()).map_err(text(&mark))?;
     t.watch.now(now("Putting the files in their places", "Do not unplug the headset or switch it off now. This takes a moment.", None));
     let half = |e: String| format!("{e}\nSome files may be exchanged already, others not. Restore the same backup once more: it goes on with what is missing. The old files are in {}", kept.dir.display());
     step(t, "commit", false).map_err(half)?;
@@ -462,8 +465,10 @@ fn change(t: &mut Talk, set: &Set, p: &Plan, before: &Got, sc: &Scope, about: &A
     if !bad.is_empty() {
         return Err(half(format!("{} files are not as in the backup, the first is {}", bad.len(), bad[0])));
     }
-    if finishes {
-        fs::remove_file(&mark).map_err(text(&mark))?;
+    match earlier {
+        // This one is done. What the earlier one still needs stays as it was.
+        Some(raw) if !finishes => crate::files::replace(&mark, &raw).map_err(text(&mark))?,
+        _ => fs::remove_file(&mark).map_err(text(&mark))?,
     }
     Ok(kept)
 }

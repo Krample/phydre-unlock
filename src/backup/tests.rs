@@ -1314,6 +1314,73 @@ fn a_cut_off_restore_is_not_forgotten_and_blocks_nothing() {
     assert!(!mark.exists() && b.fake.is_clean());
 }
 
+/// Two restores cut off, one after the other: what either of them wanted stays open.
+#[test]
+fn a_second_restore_that_is_cut_off_counts_too() {
+    let mut b = Bench::new("cutoff-two");
+    let (saved, _) = b.take(Extra::Nothing).unwrap();
+    let (other, _) = b.take(Extra::Nothing).unwrap();
+    let mark = b.dir.join("home").join(SERIAL).join(CUT_OFF);
+    let plain = What { calibration: false, in_use: false };
+    let calibration = What { calibration: true, in_use: true };
+    let spoil = |b: &mut Bench| {
+        b.fake.set("data/app/state", "level 1");
+        b.fake.set("data/misc/wifi.conf", "other");
+        b.fake.set("persist/wearable_cal/left", "9");
+    };
+    let cut = |b: &mut Bench, from: &Saved, what| {
+        b.fake.fail = Some("commit");
+        assert!(b.restore(from, what).unwrap_err().contains("once more"));
+        b.fake.fail = None;
+    };
+    spoil(&mut b);
+    b.restore(&saved, ALL).unwrap();
+    let old = b.saved().into_iter().find(|s| s.before).unwrap();
+
+    // The calibration, then everything of another backup but a file in use: now the calibration
+    // alone is not enough.
+    spoil(&mut b);
+    cut(&mut b, &saved, calibration);
+    b.fake.open.insert("data/app/state".into());
+    cut(&mut b, &other, plain);
+    b.fake.open.clear();
+    b.restore(&saved, calibration).unwrap();
+    assert!(mark.exists(), "the data is still open");
+    b.restore(&saved, ALL).unwrap();
+    assert!(!mark.exists());
+
+    // The same with one that is taken back.
+    spoil(&mut b);
+    cut(&mut b, &saved, calibration);
+    b.fake.set("data/app/state", "level 7");
+    b.fake.set("data/misc/wifi.conf", "net");
+    cut(&mut b, &old, ALL);
+    b.restore(&saved, calibration).unwrap();
+    assert!(mark.exists(), "what was taken back is still open");
+    b.restore(&saved, ALL).unwrap();
+    assert!(!mark.exists());
+
+    // Everything with the files in use, then again without them, when none was. Later one is.
+    spoil(&mut b);
+    cut(&mut b, &saved, What { calibration: false, in_use: true });
+    cut(&mut b, &saved, plain);
+    spoil(&mut b);
+    b.fake.open.insert("data/app/state".into());
+    b.restore(&saved, plain).unwrap();
+    assert!(mark.exists(), "a file that the first one wanted is left out");
+    b.fake.open.clear();
+    b.restore(&saved, plain).unwrap();
+    assert!(!mark.exists());
+
+    // Only the calibration, of two backups: the calibration of either is enough.
+    for from in [&saved, &other] {
+        b.fake.set("persist/wearable_cal/left", "9");
+        cut(&mut b, from, calibration);
+    }
+    b.restore(&saved, calibration).unwrap();
+    assert!(!mark.exists() && b.fake.is_clean());
+}
+
 #[test]
 fn dates_and_names() {
     assert_eq!(date(0), "1970-01-01 00:00 UTC");

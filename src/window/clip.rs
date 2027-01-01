@@ -4,7 +4,7 @@
 //! even built without the system's clipboard: then it keeps the text inside this program, on every
 //! system, and nothing could be pasted although the window said "Copied".
 use crate::Res;
-use std::{sync::mpsc::{channel, Receiver, Sender}, thread, time::{Duration, Instant}};
+use std::{sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender}, thread, time::{Duration, Instant}};
 
 /// The clipboard that other programs see.
 pub(super) trait Board: Send {
@@ -67,9 +67,20 @@ struct Ask {
 pub(super) struct Clip {
     ask: Res<Sender<Ask>>,
     gone: Receiver<()>,
+    /// If the thread hangs while the window goes.
+    hangs: fn(),
 }
 
 impl Clip {
+    /// For the window that is just being made.
+    pub(super) fn of(c: &eframe::CreationContext) -> Clip {
+        // The thread may still use the window's connection on Wayland, which is freed after this. So the
+        // program ends here: nothing else is left to do, the worker of the window is already done.
+        let mut clip = Clip::new(system(c));
+        clip.hangs = || std::process::exit(0);
+        clip
+    }
+
     pub(super) fn new(board: Res<Box<dyn Board>>) -> Clip {
         let (end, gone) = channel();
         let ask = board.and_then(|mut board| {
@@ -83,7 +94,7 @@ impl Clip {
             };
             thread::Builder::new().name("clipboard".into()).spawn(run).map(|_| ask).map_err(|e| e.to_string())
         });
-        Clip { ask, gone }
+        Clip { ask, gone, hangs: || () }
     }
 
     /// What to show beside the button.
@@ -105,7 +116,9 @@ impl Clip {
 impl Drop for Clip {
     fn drop(&mut self) {
         self.ask = Err(String::new());
-        let _ = self.gone.recv_timeout(ANSWER);
+        if self.gone.recv_timeout(ANSWER) == Err(RecvTimeoutError::Timeout) {
+            (self.hangs)();
+        }
     }
 }
 
@@ -146,26 +159,25 @@ impl Board for Wayland {
     }
 }
 
-/// For the window that is just being made.
 #[cfg(target_os = "linux")]
-pub(super) fn system(c: &eframe::CreationContext) -> Res<Box<dyn Board>> {
+fn system(c: &eframe::CreationContext) -> Res<Box<dyn Board>> {
     use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
     match c.display_handle().map(|h| h.as_raw()) {
         // SAFETY: the connection is the event loop's, and that outlives the window. `Clip` is dropped
-        // with the window, and waits until this is gone.
+        // with the window, and waits until this is gone. If it hangs, the program ends first: `Clip::of`.
         Ok(RawDisplayHandle::Wayland(d)) => Ok(Box::new(Wayland(unsafe { smithay_clipboard::Clipboard::new(d.display.as_ptr()) }))),
         _ => usual(),
     }
 }
 #[cfg(not(target_os = "linux"))]
-pub(super) fn system(_: &eframe::CreationContext) -> Res<Box<dyn Board>> {
+fn system(_: &eframe::CreationContext) -> Res<Box<dyn Board>> {
     usual()
 }
 
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use std::sync::{Arc, Mutex};
+    use std::sync::{atomic::{AtomicUsize, Ordering}, Arc, Mutex};
 
     /// An imitation. Real ones cannot be had in a test: they belong to the person at the computer.
     #[derive(Clone, Default)]
@@ -258,6 +270,20 @@ pub(super) mod tests {
         // It wakes up. What was given up long ago does not take the place of something newer.
         drop(go);
         assert_eq!((&*c.copy("three"), p.0.lock().unwrap().puts), ("Copied", 2));
+
+        // The window closes while it hangs: then the program has to end before the connection does.
+        static HUNG: AtomicUsize = AtomicUsize::new(0);
+        let hangs: fn() = || _ = HUNG.fetch_add(1, Ordering::SeqCst);
+        c.hangs = hangs;
+        drop(c);
+        assert_eq!(HUNG.load(Ordering::SeqCst), 0, "nothing hangs any more");
+        let (go, wait) = channel();
+        let mut c = Clip::new(Ok(Box::new(Stuck(wait, p))));
+        c.hangs = hangs;
+        c.copy("four");
+        drop(c);
+        assert_eq!(HUNG.load(Ordering::SeqCst), 1);
+        drop(go);
     }
 
     /// The fault of 0.8.4. A marked text goes through egui, with Ctrl+C, and so does pasting into a field.

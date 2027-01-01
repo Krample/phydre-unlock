@@ -1796,11 +1796,14 @@ impl Window {
                         });
                     });
                 } else if let Some(mark) = self.backup_serial.as_ref().map(|m| self.home.join(m).join(backup::CUT_OFF)).filter(|p| p.exists()) {
-                    let missing_orig = std::fs::read_to_string(&mark).ok()
-                        .and_then(|raw| raw.lines().find_map(|l| l.strip_prefix("dir=")).map(str::trim).map(str::to_owned))
-                        .is_some_and(|dir| !dir.is_empty() && !self.saved.iter().any(|(b, _)| b.dir.file_name().and_then(|n| n.to_str()) == Some(dir.as_str())));
+                    let dir = std::fs::read_to_string(&mark).ok()
+                        .and_then(|raw| raw.lines().find_map(|l| l.strip_prefix("dir=")).map(str::trim).map(str::to_owned));
+                    let several = dir.as_deref() == Some("");
+                    let missing_orig = dir.is_some_and(|dir| !dir.is_empty() && !self.saved.iter().any(|(b, _)| b.dir.file_name().and_then(|n| n.to_str()) == Some(dir.as_str())));
                     callout(ui, Badge::Stop, "Previous restore was interrupted", |ui| {
-                        if missing_orig {
+                        if several {
+                            ui.label("More than one restore was cut off. Some files may have been replaced while others were not. Restore any complete backup (all restorable files) below to finish recovery.");
+                        } else if missing_orig {
                             ui.label("Some files may have been replaced while others were not, and the original backup is no longer in this folder. Restore any complete backup (all restorable files) below to finish recovery.");
                         } else {
                             ui.label("Some files may have been replaced while others were not. Select the same backup below and restore it again to finish the remaining files.");
@@ -2469,7 +2472,7 @@ pub fn open() -> crate::Res<()> {
         viewport,
         ..Default::default()
     };
-    let make: eframe::AppCreator = Box::new(|c| Ok(Box::new(Real(Window::new(&c.egui_ctx, Box::new(Usb::default()), Box::new(Cable), Table::load(), files::records(), Clip::new(clip::system(c)))))));
+    let make: eframe::AppCreator = Box::new(|c| Ok(Box::new(Real(Window::new(&c.egui_ctx, Box::new(Usb::default()), Box::new(Cable), Table::load(), files::records(), Clip::of(c))))));
     eframe::run_native("phydre-unlock", options, make).map_err(|e| {
         // On Windows main.rs says what to do instead.
         let more = if cfg!(windows) { "" } else { ". Everything also works from the command line: phydre help" };

@@ -67,6 +67,7 @@ phydre first-app
 | The changes for apps | Six headsets, one of them with this program, and two more with this program from a user's report |
 | Past the setup screen | Two headsets, both factory-new, one of them with this program |
 | The root shell | Two headsets |
+| Version 0.8.5 | The same unlock as 0.8.4. On a real headset it has so far only saved apps, from Linux |
 | Version 0.8.4 | One headset that was set up already: undo and unlock with root from Windows 11, installing a saved script app from Linux |
 | Version 0.8.0, which does the same to a 0.98.35 headset | The same headset, from Linux and from Windows 11: undo, unlock with root, saving and installing a script app |
 | The two buttons only once: the headset goes back into recovery mode by itself | Our second headset, at each unlock and undo since: it read and changed over one connection. That it also goes back into recovery mode by itself was seen on another owner's headset, with other programs |

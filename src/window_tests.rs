@@ -1547,6 +1547,9 @@ fn round1_backup_tabs_and_contradictory_warning_suppressed() {
     b.click("Backup and restore");
     assert_eq!(b.h.state().backup_tab, BackupTab::Restore);
     b.wait("Previous restore was interrupted");
+    b.wait("Select the same backup below");
+    files::replace(&home.join("G0000M000000").join(backup::CUT_OFF), "dir=\ncalibration=false\nin_use=true\n").unwrap();
+    b.wait("More than one restore was cut off");
     // Unfinished unlock suppresses contradictory "Power on the headset" instructions on Back up.
     b.cable(|c| c.seen = vec![]);
     let _ = std::fs::remove_file(home.join("G0000M000000").join(backup::CUT_OFF));
