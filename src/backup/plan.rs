@@ -25,7 +25,7 @@ pub fn under(p: &str, top: &str) -> bool {
 fn parent(p: &str) -> &str { p.rsplit_once('/').map_or("", |x| x.0) }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Skip { Keys, Scratch, Kind, Mount, Changed, Open }
+pub enum Skip { Keys, Scratch, Kind, Mount, Changed, Open, Gone }
 
 impl Skip {
     pub fn why(self) -> &'static str {
@@ -36,6 +36,7 @@ impl Skip {
             Skip::Mount => "mounts inside /data: the backup saw the mount, not the folder under it; Lumin makes these itself",
             Skip::Changed => "changed while the backup was made, so the copy may be half old and half new",
             Skip::Open => "in use on the headset now",
+            Skip::Gone => "not on the headset any more, and the restore had changed only their owner or permissions, so there is nothing to put back",
         }
     }
 }
@@ -64,6 +65,8 @@ pub struct Plan {
 pub struct Wish<'a> {
     pub only: &'a [String],
     pub replace_open: bool,
+    /// It was kept before a restore, to take that back.
+    pub before: bool,
 }
 
 fn skip(p: &str, set: &Set, w: &Wish) -> Option<Skip> {
@@ -97,7 +100,10 @@ pub fn make(set: &Set, now: &Tree, open: &BTreeSet<String>, w: &Wish) -> Plan {
     for (p, e) in set.tree.iter().filter(|(p, _)| wanted(p)) {
         let on = now.get(p);
         let same_meta = on.is_some_and(|n| n.meta == e.meta);
-        let same = same_meta && on.unwrap().sha1 == e.sha1;
+        // Where a restore changed only owner or rights, the copy from before it holds no contents.
+        // Then only those go back, and what was written into the file since stays.
+        let attributes_only = w.before && e.meta.kind == '-' && !set.content.contains_key(p);
+        let same = same_meta && (attributes_only || on.unwrap().sha1 == e.sha1);
         if let Some(s) = skip(p, set, w) {
             plan.skipped.entry(s).or_default().push(p.clone());
             continue;
@@ -119,6 +125,11 @@ pub fn make(set: &Set, now: &Tree, open: &BTreeSet<String>, w: &Wish) -> Plan {
                     plan.problems.push(format!("{p} is missing: Lumin's init makes it at boot, so restart the headset first"));
                     continue;
                 }
+            }
+        } else if attributes_only {
+            if on.is_none() {
+                plan.skipped.entry(Skip::Gone).or_default().push(p.clone());
+                continue;
             }
         } else {
             let Some(want) = &e.sha1 else {
@@ -234,7 +245,7 @@ mod tests {
         Set { dir: "x".into(), tree, content, changed: vec!["data/db".into()], odd: vec![] }
     }
     fn acts(p: &Plan) -> String { p.actions.iter().map(|a| format!("{}{} ", a.act, a.path)).collect() }
-    const ALL: Wish = Wish { only: &[], replace_open: false };
+    const ALL: Wish = Wish { only: &[], replace_open: false, before: false };
 
     #[test]
     fn compares_and_orders() {
@@ -248,7 +259,7 @@ mod tests {
         assert_eq!(p.actions[1].before, "9");
         let open = BTreeSet::from(["data/a/f".to_string()]);
         assert_eq!(make(&s, &now, &open, &ALL).skipped[&Skip::Open], ["data/a/f"]);
-        assert!(acts(&make(&s, &now, &open, &Wish { only: &[], replace_open: true })).contains("Odata/a/f"));
+        assert!(acts(&make(&s, &now, &open, &Wish { only: &[], replace_open: true, before: false })).contains("Odata/a/f"));
     }
 
     #[test]
@@ -256,7 +267,7 @@ mod tests {
         let s = set(&[("data", 'd', ""), ("data/misc", 'd', ""), ("data/misc/vold", 'd', ""), ("data/misc/vold/k", '-', "1"), ("data/misc/voldx", '-', "1"), ("data/mlog", 'd', ""), ("data/mlog/l", '-', "1")]);
         let now = t(&[("data", 'd', ""), ("data/misc", 'd', "")]);
         for only in [vec![], vec!["data/misc/vold".to_string()], vec!["data/misc/vold/k".to_string()]] {
-            let p = make(&s, &now, &BTreeSet::new(), &Wish { only: &only, replace_open: true });
+            let p = make(&s, &now, &BTreeSet::new(), &Wish { only: &only, replace_open: true, before: false });
             assert!(!acts(&p).contains("vold/") && !acts(&p).contains("Ddata/misc/vold "));
         }
         assert_eq!(acts(&make(&s, &now, &BTreeSet::new(), &ALL)), "Fdata/misc/voldx ");
@@ -272,8 +283,8 @@ mod tests {
         assert_eq!(make(&s, &t(&[("data", 'd', ""), ("data/user", 'd', ""), ("data/t", 'd', "")]), &BTreeSet::new(), &ALL).problems.len(), 1);
         // --only without its folder
         let only = ["data/user/f".to_string()];
-        assert_eq!(make(&s, &t(&[("data", 'd', "")]), &BTreeSet::new(), &Wish { only: &only, replace_open: false }).problems.len(), 1);
-        assert_eq!(make(&s, &t(&[]), &BTreeSet::new(), &Wish { only: &["data/zz".to_string()], replace_open: false }).problems.len(), 1);
+        assert_eq!(make(&s, &t(&[("data", 'd', "")]), &BTreeSet::new(), &Wish { only: &only, replace_open: false, before: false }).problems.len(), 1);
+        assert_eq!(make(&s, &t(&[]), &BTreeSet::new(), &Wish { only: &["data/zz".to_string()], replace_open: false, before: false }).problems.len(), 1);
     }
 
     #[test]
@@ -283,7 +294,7 @@ mod tests {
         let named = ["data/c/certs".to_string()];
         let p = make(&b, &t(&[("data/c", 'd', "")]), &BTreeSet::new(), &ALL);
         assert_eq!((acts(&p).as_str(), &p.skipped[&Skip::Mount][..]), ("Ddata/c/user_certs ", &named[..]));
-        let p = make(&b, &t(&[("data/c", 'd', "")]), &BTreeSet::new(), &Wish { only: &named, replace_open: false });
+        let p = make(&b, &t(&[("data/c", 'd', "")]), &BTreeSet::new(), &Wish { only: &named, replace_open: false, before: false });
         assert!(p.actions.is_empty(), "not even when named");
     }
 

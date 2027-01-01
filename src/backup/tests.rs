@@ -1217,6 +1217,103 @@ fn cut_off_marker_clears_only_on_verified_matching_noop() {
     assert!(!mark.exists(), "legacy empty marker clears after verified full restore");
 }
 
+/// A restore changed only the owner of a file. To take that back, its contents are not needed, and
+/// what was written since stays.
+#[test]
+fn what_changed_only_rights_can_be_taken_back() {
+    let mut b = Bench::new("rights-back");
+    let (saved, _) = b.take(Extra::Nothing).unwrap();
+    b.fake.files.get_mut("data/app/state").unwrap().rights.1 = 7;
+    b.fake.set("data/misc/wifi.conf", "other");
+    b.restore(&saved, ALL).unwrap();
+    assert_eq!((b.fake.files["data/app/state"].rights.1, b.fake.body("data/misc/wifi.conf")), (1000, &b"net"[..]));
+    let old = b.saved().into_iter().find(|s| s.before).unwrap();
+    b.fake.set("data/app/state", "level 8");
+    let text = b.restore(&old, ALL).unwrap();
+    assert!(text.starts_with("1 file restored") && !text.contains("cut off"), "{text}");
+    assert_eq!((b.fake.files["data/app/state"].rights.1, b.fake.body("data/app/state")), (7, &b"level 8"[..]));
+    assert_eq!(b.fake.body("data/misc/wifi.conf"), b"other");
+
+    // One such file is gone: the others still go back. And the question tells what happens.
+    let mut c = Bench::new("rights-gone");
+    let (saved, _) = c.take(Extra::Nothing).unwrap();
+    for f in ["data/app/state", "data/app/list"] {
+        c.fake.files.get_mut(f).unwrap().rights.1 = 7;
+    }
+    let text = c.restore(&saved, ALL).unwrap();
+    assert!(text.starts_with("Ownership and permissions restored"), "{text}");
+    assert!(c.eyes.asked.last().unwrap().0.contains("file contents already match"));
+    let old = c.saved().into_iter().find(|s| s.before).unwrap();
+    c.fake.files.remove("data/app/state");
+    c.fake.set("data/app/list", "new");
+    c.restore(&old, ALL).unwrap();
+    let (short, long) = c.eyes.asked.last().unwrap();
+    assert!(short.contains("what is in the files now stays") && long.contains("1 left out: not on the headset any more"), "{short}\n{long}");
+    assert_eq!((c.fake.files["data/app/list"].rights.1, c.fake.body("data/app/list"), c.fake.files.contains_key("data/app/state")), (7, &b"new"[..], false));
+}
+
+/// The marker of a restore that was cut off stays until everything that it wanted is done, also if a
+/// smaller one comes between. But it never keeps anybody from another restore.
+#[test]
+fn a_cut_off_restore_is_not_forgotten_and_blocks_nothing() {
+    let mut b = Bench::new("cutoff-kept");
+    let (saved, _) = b.take(Extra::Nothing).unwrap();
+    let (other, _) = b.take(Extra::Nothing).unwrap();
+    let home = b.dir.join("home");
+    let mark = home.join(SERIAL).join(CUT_OFF);
+    let calibration = What { calibration: true, in_use: false };
+    let plain = What { calibration: false, in_use: false };
+    let spoil = |b: &mut Bench| {
+        b.fake.set("data/app/state", "level 1");
+        b.fake.set("persist/wearable_cal/left", "9");
+    };
+    let cut = |b: &mut Bench, from: &Saved, what| {
+        b.fake.fail = Some("commit");
+        assert!(b.restore(from, what).unwrap_err().contains("once more"));
+        b.fake.fail = None;
+    };
+    // One of everything, then one of the calibration, both cut off. The second one is finished.
+    spoil(&mut b);
+    cut(&mut b, &saved, ALL);
+    let first = fs::read_to_string(&mark).unwrap();
+    spoil(&mut b);
+    cut(&mut b, &saved, calibration);
+    b.fake.set("persist/wearable_cal/left", "9");
+    b.restore(&saved, calibration).unwrap();
+    assert_eq!(fs::read_to_string(&mark).unwrap(), first);
+    assert!(saved.delete(&home).unwrap_err().contains("cut off"));
+
+    // Files in use count only if the first one wanted them.
+    for (wanted, stays) in [(true, true), (false, false)] {
+        let _ = fs::remove_file(&mark);
+        spoil(&mut b);
+        cut(&mut b, &saved, What { calibration: false, in_use: wanted });
+        spoil(&mut b);
+        b.fake.open.insert("data/app/state".into());
+        let text = b.restore(&saved, plain).unwrap();
+        assert!(text.contains("1 file is in use") && text.contains("still not finished. Close all apps") == stays, "{text}");
+        assert_eq!((b.fake.body("data/app/state"), mark.exists()), (&b"level 1"[..], stays));
+        let text = b.restore(&saved, plain).unwrap();
+        assert!(text.starts_with("Nothing to restore") && text.contains("still not finished") == stays, "{text}");
+        assert_eq!(mark.exists(), stays);
+        b.fake.open.clear();
+    }
+
+    // Any whole backup finishes it. And what was kept before a restore can go back at any time.
+    cut(&mut b, &saved, ALL);
+    let old = b.saved().into_iter().find(|s| s.before).unwrap();
+    spoil(&mut b);
+    b.restore(&old, ALL).unwrap();
+    assert!(mark.exists());
+    // Before 0.8.3 it did not say which backup it was about.
+    files::replace(&mark, "").unwrap();
+    assert!(b.restore(&old, ALL).unwrap().starts_with("Nothing to restore"));
+    assert!(mark.exists(), "that holds only some of the files");
+    spoil(&mut b);
+    b.restore(&other, ALL).unwrap();
+    assert!(!mark.exists() && b.fake.is_clean());
+}
+
 #[test]
 fn dates_and_names() {
     assert_eq!(date(0), "1970-01-01 00:00 UTC");

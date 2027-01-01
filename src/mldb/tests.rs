@@ -185,8 +185,11 @@ fn a_key_that_the_headset_knows_from_other_tools() {
     let mut last = 0;
     let mut tried = 0;
     assert!(first_accepted(&keys, &mut last, |_| Ok(())).unwrap_err().to_string().contains("not paired"));
-    // Something else under that name is passed over.
+    // Something else under that name is passed over. What a cut-off pairing left is not in the way.
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(keys[0].with_extension("new"), "-----BEGIN PRIV").unwrap();
     key(&keys[0], true).unwrap();
+    assert!(!keys[0].with_extension("new").exists());
     std::fs::write(&keys[1], "not a key").unwrap();
     assert_eq!(first_accepted(&keys, &mut last, |_| { tried += 1; refuse::<()>(NOT_OURS) }).unwrap_err().to_string(), NOT_OURS);
     assert_eq!(tried, 1);

@@ -309,6 +309,17 @@ impl Bench {
         self.h.step();
     }
 
+    /// What the window finds out meanwhile can move the box away from under the click.
+    fn allow_untested(&mut self) {
+        for _ in 0..20 {
+            if self.h.state().allow_untested {
+                return;
+            }
+            self.click("Allow untested Lumin OS releases");
+        }
+        panic!("the box stays empty");
+    }
+
     fn click_nth(&mut self, text: &str, index: usize) {
         self.h.get_all_by_label(text).nth(index).unwrap().scroll_to_me();
         self.h.run_steps(8);
@@ -880,6 +891,10 @@ fn a_root_shell_for_developers() {
     b.click("Copy text");
     b.wait("Copied");
     assert_eq!(b.paper.0.lock().unwrap().text, for_agents());
+    // Meant for the headset that was there when "Run" was pressed, and for no other.
+    b.idle();
+    b.h.state().worker.start(Task::Root { command: "id".into(), serial: "G0000M000009".into() });
+    b.wait("the headset changed");
     b.h.state_mut().tools = false;
     b.h.run_steps(3);
     assert!(b.h.query_by_label_contains("uid=0(root)").is_none());
@@ -1677,7 +1692,7 @@ fn round1_unsupported_os_blocks_setup_only() {
     // Enabling the hidden experimental firmware toggle in Developer tools unlocks Home setup for testers.
     b.click("Developer tools");
     b.wait("Experimental firmware testing");
-    b.click("Allow untested Lumin OS releases");
+    b.allow_untested();
     b.h.state_mut().tools = false;
     b.click("Back");
     b.wait("Untested Lumin OS version (experimental mode)");
@@ -2059,7 +2074,7 @@ fn experimental_check_compares_blocks_when_build_prop_missing() {
     b.click("Help and recovery");
     b.click("Developer tools");
     b.wait("Experimental firmware testing");
-    b.click("Allow untested Lumin OS releases");
+    b.allow_untested();
     b.h.state_mut().tools = false;
     b.wait("(untested release)");
     b.cable(|c| c.seen = one(Mode::Fastboot, None));

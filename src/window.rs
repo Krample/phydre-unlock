@@ -1241,7 +1241,7 @@ impl Window {
         if s.shaky {
             inline_note(ui, Badge::Warning, "Unsteady connection:", words::SHAKY);
         }
-        if let Some((_, r)) = s.done.as_ref().filter(|(t, _)| !matches!(t, Task::Root(_))) {
+        if let Some((_, r)) = s.done.as_ref().filter(|(t, _)| !matches!(t, Task::Root { .. })) {
             match (&s.done, r) {
                 // With its list. Before there is one, a failure is like any other.
                 (Some((Task::SaveApps { .. }, _)), Err(t)) if t.contains('\n') => callout(ui, Badge::Warning, "Not every app is saved", |ui| {
@@ -1284,7 +1284,7 @@ impl Window {
                         format!("Installing ({idx} of {}). Wear the headset: it may ask you to trust the app's developer.", self.install_total)
                     }
                     Task::Install { .. } | Task::FirstApp(_) => "Installing. Wear the headset: it may ask you to trust the app's developer.".into(),
-                    Task::Root(_) => "The developer tools are running a command.".into(),
+                    Task::Root { .. } => "The developer tools are running a command.".into(),
                     Task::SaveApp { .. } | Task::SaveApps { .. } => s.now.as_ref().map_or("Saving a copy.".into(), |n| format!("{}. {}", n.title, n.text)),
                     _ => "Connecting.".into(),
                 };
@@ -1496,7 +1496,7 @@ impl Window {
     /// A window of its own, so that nobody meets a root shell on the way to their apps.
     fn developer(&mut self, ui: &Ui, s: &Shown) {
         // Kept here: the next work in the main window clears its result.
-        if let Some((Task::Root(c), r)) = &s.done {
+        if let Some((Task::Root { command: c, .. }, r)) = &s.done {
             if self.output.as_ref().is_none_or(|o| (&o.0, &o.1) != (c, r)) {
                 self.output = Some((c.clone(), r.clone()));
                 self.tools_notice = Default::default();
@@ -1526,14 +1526,14 @@ impl Window {
         ui.weak(here.map_or("No headset connected.".into(), About::line));
         card(ui, slate::LINE, |ui| {
             ui.label(slate::bold("Root shell", 16.0));
-            if here.is_some_and(|a| a.root == Some(true)) {
+            if let Some(here) = here.filter(|a| a.root == Some(true)) {
                 ui.horizontal(|ui| {
                     let wide = (ui.available_width() - 80.0).max(120.0);
                     let field = ui.add(TextEdit::singleline(&mut self.command).hint_text("one command, for example: id").desired_width(wide).font(egui::TextStyle::Monospace));
                     let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     let ready = free && !self.command.trim().is_empty();
                     if (ui.add_enabled(ready, egui::Button::new("Run")).clicked() || enter) && ready {
-                        self.worker.start(Task::Root(self.command.clone()));
+                        self.worker.start(Task::Root { command: self.command.clone(), serial: here.serial.clone() });
                     }
                 });
             } else {
@@ -1549,7 +1549,7 @@ impl Window {
                 ui.horizontal(|ui| {
                     ui.spinner();
                     ui.label(match t {
-                        Task::Root(_) => "Running. The headset polls for commands every 10 seconds.",
+                        Task::Root { .. } => "Running. The headset polls for commands every 10 seconds.",
                         Task::Finish(_) => "Connecting. Check inside the headset.",
                         _ => "The main window is busy with the headset.",
                     });

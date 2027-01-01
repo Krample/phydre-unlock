@@ -189,6 +189,9 @@ impl<'a> Archive<'a> {
         if e.encrypted || !matches!(e.method, 0 | 8) {
             return fail(format!("{}: packed in a way this tool does not know", e.name));
         }
+        if e.method == 0 && e.packed != e.size {
+            return Err(broken());
+        }
         let mut at = self.data_start(e)?;
         let (mut left, mut sum, mut total) = (e.packed, Crc::new(), 0u64);
         let (mut out, mut state) = (vec![0u8; 1 << 17], InflateState::new_boxed(DataFormat::Raw));
@@ -251,16 +254,23 @@ impl<'a> Archive<'a> {
         if self.directory > 3 << 30 || self.entries.iter().any(|e| e.record[42..46] == [0xff; 4]) {
             return fail("too large to sign with this tool");
         }
-        if self.entries.iter().all(|e| e.name != drop) {
-            return Ok((self.source.part(0, self.directory as usize)?, self.entries.iter().map(|e| e.record.clone()).collect()));
-        }
         // Entries lie one after the other; each ends where the next one starts.
         let mut starts: Vec<u64> = self.entries.iter().map(|e| e.offset).collect();
         starts.push(self.directory);
-        starts.sort();
+        starts.sort_unstable();
+        if starts.windows(2).any(|pair| pair[0] == pair[1]) || self.entries.iter().any(|e| e.offset >= self.directory) {
+            return fail("the archive's directory has overlapping entries");
+        }
+        if self.entries.iter().all(|e| e.name != drop) {
+            return Ok((self.source.part(0, self.directory as usize)?, self.entries.iter().map(|e| e.record.clone()).collect()));
+        }
         let (mut data, mut records) = (vec![], vec![]);
         for e in self.entries.iter().filter(|e| e.name != drop) {
             let next = *starts.iter().find(|s| **s > e.offset).ok_or(Error("the archive's directory is broken".into()))?;
+            // With distinct offsets these slices cannot duplicate source bytes.
+            if data.len() as u64 + next - e.offset > self.directory {
+                return fail("too large to sign with this tool");
+            }
             let mut record = e.record.clone();
             record[42..46].copy_from_slice(&(data.len() as u32).to_le_bytes());
             data.extend(self.source.part(e.offset, (next - e.offset) as usize)?);
@@ -348,6 +358,31 @@ mod tests {
                 assert_eq!(y.read(e, 1 << 20).unwrap(), z.read(z.find(&e.name).unwrap(), 1 << 20).unwrap());
             }
         }
+    }
+
+    #[test]
+    fn stored_size_mismatch_never_reaches_consumer() {
+        let mut file = sample();
+        let z = Archive::open(&file, file.len() as u64).unwrap();
+        let record = z.directory as usize + z.entries[0].record.len() + z.entries[1].record.len();
+        file[record + 24..record + 28].copy_from_slice(&1u32.to_le_bytes());
+        let z = Archive::open(&file, file.len() as u64).unwrap();
+        let entry = z.find("c").unwrap();
+        let mut delivered = 0;
+        assert!(z.stream(entry, &mut |p| { delivered += p.len(); true }).is_err());
+        assert_eq!(delivered, 0);
+    }
+
+    #[test]
+    fn duplicate_offsets_cannot_amplify_signed_archive() {
+        let mut file = sample();
+        let z = Archive::open(&file, file.len() as u64).unwrap();
+        let record = z.directory as usize + z.entries[0].record.len();
+        let offset = z.entries[0].offset as u32;
+        file[record + 42..record + 46].copy_from_slice(&offset.to_le_bytes());
+        let z = Archive::open(&file, file.len() as u64).unwrap();
+        assert!(z.without("c").is_err());
+        assert!(z.without("not present").is_err());
     }
 
     #[test]

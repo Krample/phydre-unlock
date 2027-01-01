@@ -58,7 +58,13 @@ pub fn key(path: &Path, create: bool) -> Res<RsaPrivateKey> {
         let k = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).map_err(|e| Error::Refused(e.to_string()))?;
         let pem = k.to_pkcs8_pem(LineEnding::LF).map_err(|e| Error::Refused(e.to_string()))?;
         std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;
-        crate::files::private(path)?.write_all(pem.as_bytes())?;
+        // Whole or not at all: half a key would be in the way for good.
+        let new = path.with_extension("new");
+        let _ = std::fs::remove_file(&new);
+        let mut f = crate::files::private(&new)?;
+        f.write_all(pem.as_bytes()).and_then(|_| f.sync_all())?;
+        drop(f);
+        std::fs::rename(&new, path)?;
     }
     if !path.exists() {
         return refuse("this computer is not paired with a headset yet");
@@ -68,6 +74,11 @@ pub fn key(path: &Path, create: bool) -> Res<RsaPrivateKey> {
 
 pub const ONLY_ONE: &str = "connect only one headset";
 pub const NOT_OURS: &str = "the headset does not accept this computer's key. Pair again";
+
+/// Trouble on the cable that stays until somebody does something: see `usb::absent`.
+pub fn away(why: &str) -> bool {
+    ["no headset found", "so it is not running", "Access denied"].iter().any(|t| why.contains(t))
+}
 
 /// Keys of this computer that a headset may know: our own, and the one that Android's tools keep,
 /// because a headset that was opened with other tools trusts that one. It is only read.
