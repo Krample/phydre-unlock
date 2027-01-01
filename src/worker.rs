@@ -38,6 +38,8 @@ pub enum Task {
     Uninstall { app: String, serial: String },
     /// The installed app as a file, into this folder.
     SaveApp { app: String, serial: String, to: PathBuf },
+    /// Every added app, and a list of what has no copy.
+    SaveApps { serial: String, to: PathBuf },
     Root(String),
     /// Into a new folder below this one.
     Backup { serial: String, to: PathBuf, extra: Extra },
@@ -127,8 +129,7 @@ impl Shown {
 
     pub fn log_lines(&self) -> Vec<String> {
         self.log.iter().map(|e| {
-            let date = backup::date(e.at);
-            format!("[{}:{:02} UTC] {}", date.trim_end_matches(" UTC"), e.at % 60, e.text.trim())
+            format!("[{}] {}", backup::moment(e.at), e.text.trim())
         }).collect()
     }
 }
@@ -149,6 +150,7 @@ impl Task {
             Self::Stop { .. } => "App stop",
             Self::Uninstall { .. } => "App removal",
             Self::SaveApp { .. } => "App copy",
+            Self::SaveApps { .. } => "Copies of all apps",
             Self::Root(_) => "Developer command",
             Self::Backup { extra: Extra::All, .. } => "Data, calibration and partition backup",
             Self::Backup { extra: Extra::Startup, .. } => "Data, calibration and kernel backup",
@@ -696,6 +698,12 @@ impl Work {
                 Ok(format!("{app} removed.{suffix}"))
             }
             Task::SaveApp { app, serial, to } => self.with_root(serial, |t, _| backup::app::save(t, app, to)).map(|(_, text)| text),
+            Task::SaveApps { serial, to } => {
+                let run = self.with_root(serial, |t, _| backup::apps::save_all(t, to))?;
+                let text = run.text(to);
+                // What a person stopped is no failure, and the list still counts.
+                if run.ended.is_some_and(|e| e != STOPPED) { Err(text) } else { Ok(text) }
+            }
             Task::Root(c) => self.lumin.root(c, 90),
             Task::Backup { serial, to, extra } => {
                 let (saved, text) = self.with_root(serial, |t, a| backup::take::take(t, to, a, *extra))?;

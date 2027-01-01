@@ -784,6 +784,41 @@ fn removing_an_app_takes_a_tick() {
     b.wait("com.local.desktimer removed");
 }
 
+/// A tester's wish: all of them at once, and a list of those that have no copy.
+#[test]
+fn all_apps_are_saved_with_a_list() {
+    let mut b = Bench::new("save-all");
+    b.cable(|c| c.seen = one(Mode::Lumin, None));
+    b.click("Manage apps");
+    b.wait("G0000M000000");
+    b.click("I see the home menu");
+    b.wait("Your headset is ready");
+    b.click("Install test app (Desk Timer)");
+    b.wait("Desk Timer 0.2.0 installed");
+    b.idle();
+    let made = lumin::prepare(lumin::first_app().unwrap()).unwrap();
+    b.cable(|c| {
+        c.files.add_app(lumin::FIRST, &made.data);
+        c.files.add_named("com.too.large", &made.data);
+        c.files.sizes.insert("com.too.large".into(), 2_000_000);
+        c.files.system = vec![crate::mldb::ROOT_APP];
+        c.hold = true;
+    });
+    let to = b.h.state().home.join("copies");
+    b.h.state_mut().folder = to.clone();
+    b.click("Save all apps");
+    b.wait("Stop copying");
+    b.cable(|c| c.hold = false);
+    b.wait("1 of 2 added apps are saved in:");
+    b.wait("com.too.large is too large");
+    assert!(to.join("Apps").join("Desk Timer 0.2.0.mpk").exists());
+    b.picture();
+    b.click("Copy list");
+    b.wait("Copied");
+    assert!(b.paper.0.lock().unwrap().text.contains("Saved now:\n  Desk Timer 0.2.0"));
+    b.cable(|c| assert!(c.files.is_clean()));
+}
+
 /// Swapped while the first one was asked for its trust.
 #[test]
 fn details_stay_with_their_headset() {

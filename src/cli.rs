@@ -38,9 +38,12 @@ With the unlocked headset (home menu, worn and awake)
   install FILE.mpk       checks it, signs script apps if needed, installs or updates
   first-app              installs the small app that comes with this tool
   apps | battery | log
+    --save                 log: into a new file in this folder, with the date and time in its name
   start APP | stop APP
   save-app APP [FOLDER]  with the root shell: the app as an .mpk file on this computer, to install it
                          again. Not possible for other developers' native apps
+  save-apps [FOLDER]     with the root shell: all added apps, one after the other, and a list of those
+                         that cannot be saved. Apps that are saved already are not copied again
   uninstall APP          what the app has saved is lost with it. Many apps can no longer be downloaded
   root \"COMMAND\"         runs one shell command as root; fails if the command does
   restart                starts it anew
@@ -70,6 +73,7 @@ This computer
   allow-usb              let this computer use the headset (asks for an administrator)
   doctor                 is everything here?
   report                 what happened so far, without serial numbers
+    --save                 into a new file in this folder, with the date and time in its name
   agents                 how an AI agent works with this program and the person beside it
   licenses               the licence of this program and of everything in it
   version                which one this is
@@ -432,6 +436,11 @@ fn print(t: String) -> Res<()> {
     Ok(())
 }
 
+/// Into a file of its own in this folder, for who sends it to somebody.
+fn saved(what: &str, text: &str) -> Res<()> {
+    print(format!("Saved in {}. Read it before you share it.", files::save_new(Path::new("."), what, text)?.display()))
+}
+
 /// Who runs this command, and which one it is.
 struct Me {
     who: Who,
@@ -483,6 +492,7 @@ fn doing(words: &[&str]) -> Option<String> {
         "stop" => format!("stopping {of}"),
         "uninstall" => format!("uninstalling {of}"),
         "save-app" => format!("saving a copy of {of}"),
+        "save-apps" => "saving copies of all apps".into(),
         "root" => format!("root command: {of}"),
         "restart" => "restarting the headset".into(),
         "check-system" => "checking the whole system".into(),
@@ -550,6 +560,7 @@ fn work(args: &[String], me: &Me) -> Res<()> {
         "status" => &["--older"],
         "backup" => &["--startup", "--images"],
         "restore" => &["--calibration", "--in-use"],
+        "log" | "report" => &["--save"],
         _ => &[],
     };
     if let Some(f) = flags.iter().find(|f| !allowed.contains(f)) {
@@ -558,7 +569,7 @@ fn work(args: &[String], me: &Me) -> Res<()> {
     let on = |f: &str| flags.contains(&f);
     let _turn = if LIVE.contains(&words[0]) { Some(me.turn()?) } else { None };
     #[cfg(windows)]
-    if LIVE.contains(&words[0]) || matches!(words[0], "backup" | "restore" | "check-system" | "save-app") {
+    if LIVE.contains(&words[0]) || matches!(words[0], "backup" | "restore" | "check-system" | "save-app" | "save-apps") {
         ask_for_driver(me);
     }
     let mut l = Cable;
@@ -602,6 +613,7 @@ fn work(args: &[String], me: &Me) -> Res<()> {
         }
         ["apps"] => return print(l.packages()?),
         ["battery"] => return print(l.battery()?),
+        ["log"] if on("--save") => return saved("headset-log", &l.log()?),
         ["log"] => return print(l.log()?),
         ["backup", ref to @ ..] if to.len() < 2 => {
             let to = to.first().map_or_else(backup::root, |f| Path::new(f).into());
@@ -647,6 +659,14 @@ fn work(args: &[String], me: &Me) -> Res<()> {
         ["save-app", app, ref to @ ..] if to.len() < 2 => {
             let to = to.first().map_or_else(|| backup::app::place(&backup::root()), |f| Path::new(f).into());
             return with_root(&mut l, me, |t, _| print(format!("\n{}", backup::app::save(t, app, &to)?.1)));
+        }
+        ["save-apps", ref to @ ..] if to.len() < 2 => {
+            let to = to.first().map_or_else(|| backup::app::place(&backup::root()), |f| Path::new(f).into());
+            return with_root(&mut l, me, |t, _| {
+                let run = backup::apps::save_all(t, &to)?;
+                println!("\n{}", run.text(&to));
+                if run.complete() { Ok(()) } else { Err("not every app is saved; the list above says why".into()) }
+            });
         }
         ["uninstall", a] => return print(l.uninstall(a)?),
         ["root", c] => {
@@ -696,6 +716,7 @@ fn work(args: &[String], me: &Me) -> Res<()> {
         #[cfg(windows)]
         [driver::WORD] => return allow_usb(),
         ["doctor"] => return doctor(),
+        ["report"] if on("--save") => return saved("report", &files::report(&files::records(), &[])),
         ["report"] => return print(files::report(&files::records(), &[])),
         ["unlock"] => {
             println!("{}\n", words::RISK);

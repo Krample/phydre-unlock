@@ -40,6 +40,12 @@ pub struct Fake {
     pub sleepy: bool,
     /// Used and free kB on /data, and the kB of each app.
     pub room: (u64, u64, u64),
+    /// kB of single apps, and of what they have saved themselves.
+    pub sizes: BTreeMap<String, u64>,
+    pub own: BTreeMap<String, u64>,
+    /// Apps of the system, and what the headset's list of apps has.
+    pub system: Vec<&'static str>,
+    pub listed: String,
     /// kB on /data that an earlier copy left there when it was cut off.
     pub left: u64,
     out: BTreeMap<String, Vec<u8>>,
@@ -94,6 +100,10 @@ impl Default for Fake {
             batches: 0,
             sleepy: false,
             room: (1000, 90_000_000, 8),
+            sizes: BTreeMap::new(),
+            own: BTreeMap::new(),
+            system: vec![],
+            listed: String::new(),
             left: 0,
             out: BTreeMap::new(),
             drop: BTreeMap::new(),
@@ -148,6 +158,20 @@ impl Fake {
         for e in &z.entries {
             self.files.insert(format!("data/app/{app}/{}", e.name), entry("-rw-r--r--", Some(&z.read(e, 1 << 30).unwrap())));
         }
+    }
+
+    /// The same app under another name.
+    pub fn add_named(&mut self, app: &str, package: &[u8]) {
+        self.add_app(app, package);
+        let m = format!("data/app/{app}/manifest.xml");
+        let new = String::from_utf8_lossy(self.body(&m)).replace(crate::lumin::FIRST, app);
+        self.set(&m, &new);
+    }
+    fn size_of(&self, app: &str) -> u64 {
+        self.sizes.get(app).copied().unwrap_or(self.room.2)
+    }
+    fn own_of(&self, app: &str) -> String {
+        self.own.get(app).map_or(String::new(), |k| format!("{k}\t/data/user/1/apps/{app}\n"))
     }
 
     /// `what`: the folders that the command names.
@@ -270,7 +294,22 @@ impl Fake {
             self.holds += 1;
             if self.sleepy { String::new() } else { "HELD\n".into() }
         } else if let Some(app) = between(c, "if [ -f /", "/manifest.xml ]") {
-            if self.files.contains_key(&format!("{app}/manifest.xml")) { format!("{}\t/{app}\n", self.room.2) } else { "NONE\n".into() }
+            let name = app.trim_start_matches("data/app/");
+            if self.files.contains_key(&format!("{app}/manifest.xml")) {
+                format!("{}\t/{app}\n{}", self.size_of(name), self.own_of(name))
+            } else if self.system.contains(&name) {
+                "SYSTEM\n".into()
+            } else {
+                "NONE\n".into()
+            }
+        } else if c.ends_with("echo END") {
+            let added = self.files.keys().filter_map(|p| p.strip_prefix("data/app/")?.strip_suffix("/manifest.xml")).map(|a| format!("A {} {a}\n", self.size_of(a)));
+            added.chain(self.system.iter().map(|s| format!("S 0 {s}\n"))).collect::<String>() + "END\n"
+        } else if let Some(app) = between(c, "cd /data/app/", "&&find") {
+            let at = format!("data/app/{app}/");
+            let mut l: Vec<_> = self.files.iter().filter_map(|(p, e)| Some(format!("{}  ./{}\n", sha1(e.body.as_ref()?), p.strip_prefix(&at)?))).collect();
+            l.sort();
+            format!("{}  -\n{}", sha1(l.concat().as_bytes()), self.own_of(app))
         } else if c.ends_with("df -k /data|tail -n 1") {
             if c.contains("rm -rf $u $u.pid") {
                 self.left = 0;
@@ -392,7 +431,7 @@ impl Lumin for Fake {
         self.pair()
     }
     fn packages(&mut self) -> Res<String> {
-        Ok(String::new())
+        Ok(self.listed.clone())
     }
     fn battery(&mut self) -> Res<String> {
         Ok(String::new())
@@ -651,6 +690,120 @@ fn an_app_as_a_file() {
     assert_eq!(b.fake.files, before);
     assert_eq!(fs::read_dir(&to).unwrap().count(), 1, "nothing half stays here");
     assert!(b.saved().is_empty(), "the folder is no backup");
+}
+
+/// "It comes empty": the app is a part of the system, and for Invaders not even the game.
+#[test]
+fn an_app_of_the_system_says_so() {
+    crate::tests::own_home();
+    let mut b = Bench::new("app-system");
+    b.fake.system = vec!["com.magicleap.helio", INVADERS];
+    let to = b.dir.join("Apps");
+    let save = |b: &mut Bench, app: &str| {
+        let serial = b.fake.serial.clone();
+        app::one(&mut Talk::new(&mut b.fake, &mut b.eyes, serial), app, &to).map(|k| k.text)
+    };
+    let e = save(&mut b, "com.magicleap.helio").unwrap_err();
+    assert!(e.why == app::Why::Preinstalled && e.text.contains("came with the headset") && !e.text.contains("Grordbort"), "{e:?}");
+    assert!(save(&mut b, INVADERS).unwrap_err().text.contains("The game itself came from Magic Leap's store"));
+    assert!(!to.exists());
+    // The game from the store takes the place of the one of the system, and is an app like any other.
+    b.fake.add_named(INVADERS, &crate::lumin::prepare(crate::lumin::first_app().unwrap()).unwrap().data);
+    b.fake.own.insert(INVADERS.into(), 300_000);
+    let text = save(&mut b, INVADERS).unwrap();
+    assert!(text.contains(" saved (") && text.contains("The app has 307 MB of data of its own"), "{text}");
+}
+
+const INVADERS: &str = "com.magicleap.invaders";
+
+#[test]
+fn all_apps_as_files() {
+    crate::tests::own_home();
+    let mut b = Bench::new("apps");
+    let made = crate::lumin::prepare(crate::lumin::first_app().unwrap()).unwrap().data;
+    for (i, app) in ["com.a.large", "com.b.broken", "com.c.small", "com.d.foreign", "com.e.full", "com.f.hidden", INVADERS].into_iter().enumerate() {
+        b.fake.add_named(app, &made);
+        let m = format!("data/app/{app}/manifest.xml");
+        // Each with a title of its own.
+        let titled = String::from_utf8_lossy(b.fake.body(&m)).replace("Desk Timer", &format!("App {i}"));
+        b.fake.set(&m, &titled);
+    }
+    b.fake.sizes = [("com.a.large", 2_000_000), ("com.e.full", 800_000), ("com.c.small", 4)].map(|(a, k)| (a.to_string(), k)).into();
+    b.fake.room.1 = 900_000;
+    b.fake.own = [("com.c.small", 50_000), ("com.f.hidden", 10)].map(|(a, k)| (a.to_string(), k)).into();
+    b.fake.set("data/app/com.b.broken/manifest.xml", "<manifest");
+    let native = String::from_utf8_lossy(b.fake.body("data/app/com.d.foreign/manifest.xml")).replace("bin/index.js", "bin/app");
+    b.fake.set("data/app/com.d.foreign/manifest.xml", &native);
+    b.fake.files.insert("data/app/com.d.foreign/bin/app".into(), entry("-rwxr-xr-x", Some(&[&b"\x7fELF\x02\x01\x01"[..], &[0; 200]].concat())));
+    b.fake.system = vec!["com.magicleap.helio", INVADERS];
+    b.fake.listed = "com.a.large x\ncom.b.broken x\ncom.c.small x\ncom.magicleap.helio x\ncom.magicleap.invaders x\ncom.nowhere.app x\n".into();
+    let (before, to) = (b.fake.files.clone(), b.dir.join("saved").join("Apps"));
+    let all = |b: &mut Bench| {
+        let serial = b.fake.serial.clone();
+        apps::save_all(&mut Talk::new(&mut b.fake, &mut b.eyes, serial), &to)
+    };
+    let run = all(&mut b).unwrap();
+    let text = run.text(&to);
+    let how: BTreeMap<_, _> = run.apps.iter().map(|a| (a.app.as_str(), a.end.as_ref().unwrap().as_ref().map(|k| k.new).map_err(|e| e.why))).collect();
+    use app::Why::*;
+    assert_eq!(how, [("com.a.large", Err(TooLarge)), ("com.b.broken", Err(Failed)), ("com.c.small", Ok(true)), ("com.d.foreign", Err(Foreign)), ("com.e.full", Err(NoRoom)), ("com.f.hidden", Ok(true)), (INVADERS, Ok(true))].into(), "{text}");
+    assert_eq!((run.apps[0].app.as_str(), &run.system[..], &run.lost[..]), ("com.c.small", &["com.magicleap.helio".to_string()][..], &["com.nowhere.app".to_string()][..]));
+    assert!(text.starts_with("3 of 7 added apps are saved in:") && text.contains("Do not remove an app that is not saved") && !run.complete(), "{text}");
+    for line in ["Too large:\n  com.a.large is too large", "cannot be saved:\n  com.d.foreign: App 3 was not published", "com.nowhere.app: the headset lists it", "file alone may not be enough:\n  App 2 0.2.0: 51 MB"] {
+        assert!(text.contains(line), "{line} is missing in {text}");
+    }
+    assert_eq!(fs::read_dir(&to).unwrap().count(), 3);
+    assert!(b.eyes.titles.iter().any(|t| t == "App 1 of 7: Copying the app"), "{:?}", b.eyes.titles);
+
+    // Again: nothing is copied that is there and whole. A file that is not gets a new one beside it.
+    let hidden = to.join("App 5 0.2.0.mpk");
+    let mut data = fs::read(&hidden).unwrap();
+    data[200] ^= 1;
+    fs::write(&hidden, data).unwrap();
+    b.fake.set("data/app/com.c.small/manifest.xml", &String::from_utf8_lossy(b.fake.body("data/app/com.c.small/manifest.xml")).replace("0.2.0", "0.2.1"));
+    b.fake.pulls.clear();
+    let run = all(&mut b).unwrap();
+    let new: Vec<_> = run.apps.iter().filter_map(|a| Some((a.app.as_str(), a.end.as_ref()?.as_ref().ok()?.new))).collect();
+    assert_eq!(new.into_iter().collect::<BTreeMap<_, _>>(), [("com.c.small", true), ("com.f.hidden", true), (INVADERS, false)].into());
+    assert!(run.text(&to).contains("Saved before, and still the same:\n  App 6 0.2.0"));
+    assert!(to.join("App 2 0.2.1.mpk").exists() && to.join("App 5 0.2.0 (2).mpk").exists());
+    b.fake.files.insert("data/app/com.c.small/manifest.xml".into(), before["data/app/com.c.small/manifest.xml"].clone());
+    assert!(b.fake.files == before && b.fake.is_clean());
+}
+
+/// What ends the whole run, and what the list says then.
+#[test]
+fn saving_all_apps_can_end_early() {
+    crate::tests::own_home();
+    let made = crate::lumin::prepare(crate::lumin::first_app().unwrap()).unwrap().data;
+    let bench = |name: &str| {
+        let mut b = Bench::new(name);
+        for app in ["com.a.one", "com.b.two", "com.c.three"] {
+            b.fake.add_named(app, &made);
+        }
+        b
+    };
+    let all = |b: &mut Bench, to: &std::path::Path| {
+        let serial = b.fake.serial.clone();
+        apps::save_all(&mut Talk::new(&mut b.fake, &mut b.eyes, serial), to)
+    };
+    let mut b = bench("apps-stop");
+    let to = b.dir.join("Apps");
+    b.eyes.stop_at = Some(("App 2 of 3: Copying the app", 1));
+    let run = all(&mut b, &to).unwrap();
+    let text = run.text(&to);
+    assert!(run.ended.as_deref() == Some(STOPPED) && !run.complete(), "{text}");
+    assert!(text.starts_with("Stopped. 1 of 3 added apps") && text.contains("Not looked at any more:\n  com.b.two\n  com.c.three"), "{text}");
+    assert!(b.fake.is_clean() && fs::read_dir(&to).unwrap().count() == 1);
+
+    // This computer cannot keep anything: the folder is a file.
+    let mut b = bench("apps-disk");
+    fs::create_dir_all(&b.dir).unwrap();
+    let to = b.dir.join("Apps");
+    fs::write(&to, "mine").unwrap();
+    let run = all(&mut b, &to).unwrap();
+    assert!(run.apps.iter().all(|a| a.end.is_none()) && run.text(&to).starts_with("Ended early: "), "{}", run.text(&to));
+    assert_eq!(fs::read_to_string(&to).unwrap(), "mine");
 }
 
 #[test]

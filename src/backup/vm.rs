@@ -56,7 +56,7 @@ impl Lumin for Vm {
         self.pair()
     }
     fn packages(&mut self) -> Res<String> {
-        unreachable!()
+        Ok(format!("{}  Debug false\n", crate::lumin::FIRST))
     }
     fn battery(&mut self) -> Res<String> {
         unreachable!()
@@ -278,11 +278,23 @@ fn vm_an_app() {
         b.vm.push(&z.read(e, 1 << 20).unwrap(), &format!("n{i}")).unwrap();
         b.vm.sh(&format!("cp {DROP}/n{i} '{home}/{}';rm -f {DROP}/n{i}", e.name));
     }
+    b.vm.sh(&format!("mkdir -p '/data/app/odd name' /data/user/1/apps/{app}/documents;dd if=/dev/zero of=/data/user/1/apps/{app}/documents/level bs=1000000 count=22 2>/dev/null"));
     b.before = b.vm.sh(LIST);
     let to = b.vm.dir.join("saved").join("Apps");
+    // All of them, twice: the second time nothing is copied again.
+    for new in [true, false] {
+        let run = super::apps::save_all(&mut Talk::new(&mut b.vm, &mut b.eyes, SERIAL.into()), &to).unwrap();
+        let text = run.text(&to);
+        eprintln!("{text}\n{:?}\n", run.system);
+        let how: Vec<_> = run.apps.iter().map(|a| (a.app.as_str(), a.end.as_ref().unwrap().as_ref().map(|k| (k.new, k.own > 21_000_000)).map_err(|e| e.why))).collect();
+        assert!(how.contains(&(app, Ok((new, true)))) && how.contains(&("com.other.app", Err(app::Why::Failed))) && how.len() == 2, "{how:?}");
+        assert!(text.contains("the file alone may not be enough"));
+    }
+    fs::remove_dir_all(&to).unwrap();
     for new in [true, false] {
         let (path, text) = app::save(&mut Talk::new(&mut b.vm, &mut b.eyes, SERIAL.into()), app, &to).unwrap();
         eprintln!("{text}\n");
+        assert!(text.contains("of data of its own"));
         assert_eq!((text.contains(" saved ("), text.contains("still on the headset"), text.contains("\n1 links ")), (new, false, true));
         assert!(fs::read(path).unwrap() == made, "the very same file");
     }

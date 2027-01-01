@@ -123,6 +123,7 @@ Open **Manage apps** and click **Install an app file…** or drag and drop `.mpk
 - Leaves native apps untouched with their original developer signatures.
 - Says so when an app did not really install or start: nobody answered the headset's question, or the app ended at once.
 - **Save a copy** (needs root access) stores an installed app as an `.mpk` file in `Magic Leap One backups/Apps`, so that you can install it again. It works for script apps and for apps from Magic Leap's store. A native app from another developer cannot be saved this way: keep its original file. The copies are for yourself; the apps belong to their makers.
+- **Save all apps** does that for every added app, one after the other, and then lists what is saved, what is too large, and what cannot be saved. Press it again after a stop: apps that are saved already are not copied again. Apps that came with the headset are a part of its system and need no copy. One of them only announces **Dr. Grordbort's Invaders**; the game itself was a download from the store.
 - **Remove…** asks for a tick first, because many apps can no longer be downloaded anywhere.
 - Includes a small test app (**Desk Timer**) to verify installation works.
 - The headset may ask you to trust the app's developer the first time; put it on to answer.
@@ -176,8 +177,9 @@ phydre unlock --root       # unlock the headset with root access
 phydre root "id"           # run a single command as root
 phydre new "My App"        # create a starter MagicScript app
 phydre run "My App"        # pack, sign, install, and launch it
-phydre log                 # read headset logs
+phydre log                 # read headset logs (--save: into a new file with the date and time)
 phydre save-app APP        # keep an installed app as an .mpk file (needs root)
+phydre save-apps           # keep all of them, and list those that cannot be saved
 phydre backup              # back up data and calibration (--startup / --images for partitions)
 phydre restore BACKUP      # compare, confirm, and restore files
 phydre check-system        # has anything besides Phydre changed the system? (reads only)

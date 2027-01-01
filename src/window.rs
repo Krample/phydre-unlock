@@ -59,6 +59,8 @@ pub struct Window {
     /// A web address that no browser opened, from the thread that tried. Then what the footer says.
     unopened: Arc<Mutex<Option<String>>>,
     web_notice: String,
+    /// The list of saved apps that was copied, and whether that worked.
+    apps_notice: (String, String),
     /// Optional user-started 15-second hold timer on button-hold screens.
     /// When the 15 seconds begin. A few seconds ahead of the click, see [`LEAD`].
     hold_timer: Option<f64>,
@@ -190,7 +192,7 @@ impl Window {
         let repaint: Arc<dyn Fn() + Send + Sync> = Arc::new(move || c.request_repaint());
         let latest_release = release::check_in_background(repaint.clone());
         let worker = Worker::new(headset, lumin, table, home.clone(), repaint);
-        Window { worker, home, page: Page::Start, backup_tab: BackupTab::BackUp, accepted: false, copy: true, root_consent: false, log_notice: String::new(), clip, tools_notice: Default::default(), unopened: Default::default(), web_notice: String::new(), hold_timer: None, show_console: false, allow_untested: false, close_blocked: false, stopping: false, nav_state: (Page::Start as u8, false, false), nav_changed_at: -10.0, drop_notice: String::new(), install_queue: VecDeque::new(), install_total: 0, current_install: None, pending_replace: None, apps_serial: None, ready_serial: None, root: false, dark: None, help_serial: None, strict: false, elsewhere: None, told: 0, tools: false, command: String::new(), output: None, remove: None, remove_opened: false, delete: None, note: String::new(), fresh: false, folder: backup::root(), there: false, room: None, backup_serial: None, saved: vec![], chosen: None, extra: Extra::Nothing, what: What { calibration: false, in_use: false }, library: vec![], deleting: false, restart_saw_away: false, latest_release }
+        Window { worker, home, page: Page::Start, apps_notice: Default::default(), backup_tab: BackupTab::BackUp, accepted: false, copy: true, root_consent: false, log_notice: String::new(), clip, tools_notice: Default::default(), unopened: Default::default(), web_notice: String::new(), hold_timer: None, show_console: false, allow_untested: false, close_blocked: false, stopping: false, nav_state: (Page::Start as u8, false, false), nav_changed_at: -10.0, drop_notice: String::new(), install_queue: VecDeque::new(), install_total: 0, current_install: None, pending_replace: None, apps_serial: None, ready_serial: None, root: false, dark: None, help_serial: None, strict: false, elsewhere: None, told: 0, tools: false, command: String::new(), output: None, remove: None, remove_opened: false, delete: None, note: String::new(), fresh: false, folder: backup::root(), there: false, room: None, backup_serial: None, saved: vec![], chosen: None, extra: Extra::Nothing, what: What { calibration: false, in_use: false }, library: vec![], deleting: false, restart_saw_away: false, latest_release }
     }
 
     fn go(&mut self, p: Page) {
@@ -236,7 +238,7 @@ impl Window {
     }
 
     fn save_report(&mut self, s: &Shown) {
-        if let Some(p) = rfd::FileDialog::new().set_file_name("phydre-report.txt").save_file() {
+        if let Some(p) = rfd::FileDialog::new().set_file_name(files::dated("report")).save_file() {
             self.note = match std::fs::write(&p, files::report(&self.home, &s.log_lines())) {
                 Ok(()) => format!("Saved without serial numbers: {}", p.display()),
                 Err(e) => format!("Could not save report: {e}"),
@@ -1247,9 +1249,24 @@ impl Window {
                 open_folder(to);
             }
         }
+        if let Some((Task::SaveApps { to, .. }, Ok(t) | Err(t))) = &s.done {
+            ui.horizontal(|ui| {
+                if button(ui, "Open folder") {
+                    open_folder(to);
+                }
+                if button(ui, "Copy list") {
+                    self.apps_notice = (t.clone(), self.clip.copy(t));
+                }
+                // Not beside the next list.
+                if self.apps_notice.0 == *t {
+                    slate::said(ui, &self.apps_notice.1);
+                }
+            });
+        }
         if let Some(t) = &s.busy {
             ui.horizontal(|ui| {
-                match s.sending {
+                let copied = s.now.as_ref().and_then(|n| n.done).filter(|_| matches!(t, Task::SaveApp { .. } | Task::SaveApps { .. }));
+                match s.sending.or(copied) {
                     Some(f) if f < 1.0 => {
                         ui.allocate_ui(vec2(200.0, 24.0), |ui| slate::meter(ui, Some(f)));
                     }
@@ -1262,7 +1279,7 @@ impl Window {
                     }
                     Task::Install { .. } | Task::FirstApp(_) => "Installing. Wear the headset: it may ask you to trust the app's developer.".into(),
                     Task::Root(_) => "The developer tools are running a command.".into(),
-                    Task::SaveApp { .. } => s.now.as_ref().map_or("Saving a copy.".into(), |n| format!("{}. {}", n.title, n.text)),
+                    Task::SaveApp { .. } | Task::SaveApps { .. } => s.now.as_ref().map_or("Saving a copy.".into(), |n| format!("{}. {}", n.title, n.text)),
                     _ => "Connecting.".into(),
                 };
                 ui.label(text);
@@ -1321,6 +1338,8 @@ impl Window {
         if !self.drop_notice.is_empty() {
             inline_note(ui, Badge::Warning, "Notice:", &self.drop_notice);
         }
+        // Known only once the headset has answered; the job itself looks too.
+        let root = s.about.as_ref().is_some_and(|a| a.root != Some(false));
         ui.horizontal_wrapped(|ui| {
             let there = s.apps.iter().any(|a| a == lumin::FIRST);
             if ui.add_enabled(free && self.pending_replace.is_none(), egui::Button::new(if there { "Update Desk Timer" } else { "Install Desk Timer (test app)" }).min_size(vec2(96.0, 32.0)).corner_radius(6)).clicked() {
@@ -1334,10 +1353,18 @@ impl Window {
                 self.remove = None;
                 self.worker.start(Task::Apps);
             }
+            let b = ui.add_enabled(free && root && !s.apps.is_empty() && self.pending_replace.is_none(), egui::Button::new("Save all apps").min_size(vec2(96.0, 32.0)).corner_radius(6));
+            let b = b.on_hover_text("Saves every added app as an .mpk file on this computer, one after the other, and lists those that cannot be saved. Apps that are saved already are not copied again.");
+            if b.on_disabled_hover_text(NEEDS_ROOT).clicked() {
+                if let Some(serial) = self.apps_serial.clone() {
+                    self.remove = None;
+                    self.worker.start(Task::SaveApps { serial, to: backup::app::place(&self.folder) });
+                }
+            }
         });
         // Each app has a "Stop" of its own, so these say what they stop. Down here nothing moves when they go.
         let what = match &s.busy {
-            Some(Task::SaveApp { .. }) => Some("Stop copying"),
+            Some(Task::SaveApp { .. } | Task::SaveApps { .. }) => Some("Stop copying"),
             Some(Task::Apps | Task::Finish(_)) => Some("Stop connecting"),
             _ => None,
         };
@@ -1358,8 +1385,6 @@ impl Window {
             ui.add_space(6.0);
             ui.weak("No apps listed yet. Click Refresh or drop an .mpk file above.");
         }
-        // Known only once the headset has answered; the job itself looks too.
-        let root = s.about.as_ref().is_some_and(|a| a.root != Some(false));
         for a in &s.apps {
             let needed = a == crate::mldb::ROOT_APP;
             let armed = self.remove.as_ref().is_some_and(|(name, _)| name == a);
@@ -1373,7 +1398,7 @@ impl Window {
                         (self.remove, self.remove_opened) = (Some((a.clone(), false)), true);
                     }
                     let b = ui.add_enabled(!needed && root, egui::Button::new("Save a copy"));
-                    let why = if needed { "This app came with the headset" } else { "Needs root access: choose \"Unlock + backup & root\" in the setup" };
+                    let why = if needed { "This app came with the headset" } else { NEEDS_ROOT };
                     if b.on_hover_text("Saves this app as an .mpk file on this computer, so that you can install it again").on_disabled_hover_text(why).clicked() {
                         self.remove = None;
                         self.worker.start(copy.clone());
@@ -2216,9 +2241,9 @@ impl Window {
                     self.log_notice = self.clip.copy(&files::session_log(&self.home, &lines));
                 }
                 if ui.button("Save log…").clicked() {
-                    if let Some(path) = rfd::FileDialog::new().set_file_name("phydre-log.txt").save_file() {
-                        self.log_notice = match std::fs::write(path, files::session_log(&self.home, &lines)) {
-                            Ok(()) => "Saved".into(),
+                    if let Some(path) = rfd::FileDialog::new().set_file_name(files::dated("log")).save_file() {
+                        self.log_notice = match std::fs::write(&path, files::session_log(&self.home, &lines)) {
+                            Ok(()) => format!("Saved: {}", path.display()),
                             Err(e) => format!("Could not save log: {e}"),
                         };
                     }
@@ -2288,8 +2313,10 @@ fn cancellable(s: &Shown) -> bool {
     {
         return false;
     }
-    matches!(s.busy, Some(Task::Unlock { .. } | Task::Undo(_) | Task::PairingHelp(_) | Task::Status | Task::Backup { .. } | Task::Restore { .. } | Task::Finish(_) | Task::Apps | Task::SaveApp { .. }))
+    matches!(s.busy, Some(Task::Unlock { .. } | Task::Undo(_) | Task::PairingHelp(_) | Task::Status | Task::Backup { .. } | Task::Restore { .. } | Task::Finish(_) | Task::Apps | Task::SaveApp { .. } | Task::SaveApps { .. }))
 }
+
+const NEEDS_ROOT: &str = "Needs root access: choose \"Unlock + backup & root\" in the setup";
 
 /// So many of them in the list of what agents did.
 const ACTS: usize = 12;

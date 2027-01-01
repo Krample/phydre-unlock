@@ -58,7 +58,7 @@ A command gets 90 seconds here. For longer work let it run in the background and
 | You see | Do this |
 |---|---|
 | "Backup and restore require root access" | Right after a start wait two minutes and press **Try again**. If this headset never had the root shell, press **Review setup** and allow root there. It is like the first unlock, with the two buttons |
-| "The headset needs … of temporary free space" | The headset first packs all its data on its own storage, so it must be less than about half full. **Do not remove an app that you cannot get again.** Save apps one by one with **Save a copy** (up to about 940 MB each, without what was saved in them), and remove only what you can install again |
+| "The headset needs … of temporary free space" | The headset first packs all its data on its own storage, so it must be less than about half full. **Do not remove an app that you cannot get again.** Save the apps with **Save all apps** (up to about 940 MB each, without what was saved in them), and remove only what you can install again |
 | "Folder unavailable" | The backups lie on a disk that is not plugged in. Plug it in and press **Refresh**, or press **Change…** |
 | "Headset disconnected" | Is the cable in, and the headset awake? Put it on for a moment to wake it. The work goes on by itself when it is back. If this happens again, open **Settings > Device > Sleep** in the headset and switch sleep off. Switch it on again afterwards |
 | The time left jumps | It is a guess from the pace so far. The headset copies some parts for itself first, up to a minute, and the bar waits meanwhile. At the end of each large partition it compares everything once more |
@@ -78,6 +78,8 @@ A command gets 90 seconds here. For longer work let it run in the background and
 | "a few seconds later it was not running" after **Start** | Look into the headset. Either the app was done, or the headset does not trust the app's developer (see the line above), or the app crashed: some old apps need servers that are gone |
 | "Copied", but nothing can be pasted | A fault of 0.8.4 and older, on Windows and Linux: the text stayed inside the program. Use **Save log…** there. Newer versions copy it, and say "Could not copy" if that fails |
 | "Too large to be saved as a file" | Apps above about 940 MB cannot be saved one by one yet. A backup holds them, if the headset has room for it, see above. Keep the app on the headset until then |
+| A saved or exported app is empty, or "came with the headset as a part of its system" | Such apps lie in the system and not among the added ones, so other tools find an empty folder. Every headset with this system has them. Of **Dr. Grordbort's Invaders** the system only has an announcement ("coming this year"). The game itself was a download from the store with the same name: it can be saved only from a headset on which it was installed |
+| "data of its own on the headset, which is not in the file" | An `.mpk` file holds the app, not what it saved or downloaded later. An app that fetched levels after its first start may not work from the file alone. Keep it on the headset, and make a backup of the headset if it has room |
 | "Save a copy" says that the app was not published in the store | The headset keeps no complete copy of another developer's native app. Only the original `.mpk` file can be installed again |
 | "on the headset already, with another signature" | It was installed from another computer, or is a copy made with "Save a copy" over the original. Remove it in the list of apps, then install it again. What it had saved is lost |
 | "The headset is in fastboot mode", or "in recovery mode", "so it is not running" | If it also says "Do not turn on this headset yet", resume the setup or the undo first. In recovery mode check the headset first: that says whether it may be started. Otherwise hold Power for 15 seconds, then press it once, briefly, and wait for the home menu |
@@ -86,7 +88,7 @@ A command gets 90 seconds here. For longer work let it run in the background and
 | "no headset found" right after a start | The headset must be awake. Pull the cable out of the Lightpack, wait 5 seconds, plug it in again, and give it 10 seconds |
 | The headset shows a wrong date or time | It sets its clock only online. A new one showed 8 July; pairing, apps and backups worked all the same |
 | "the headset is busy" | Another window, a terminal or an AI agent works with it, and the message says who. Wait until that is done. If it hangs, stop that program; nothing else has to be cleaned up |
-| Something else | `phydre log > log.txt` right after the failure. Read it before you share it |
+| Something else | `phydre log --save` right after the failure. Read it before you share it |
 
 ## The headset stays dark
 

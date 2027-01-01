@@ -2,6 +2,7 @@
 //! a running Lumin. A backup holds the files of /data and of /persist (the factory's calibration)
 //! and, if wanted, images of the partitions. Only files are ever put back, never a partition.
 pub mod app;
+pub mod apps;
 pub mod images;
 pub mod plan;
 pub mod restore;
@@ -296,6 +297,18 @@ pub fn date(s: u64) -> String {
     format!("{y}-{m:02}-{d:02} {h:02}:{min:02} UTC")
 }
 
+/// "2026-12-26 14:05:09 UTC"
+pub fn moment(s: u64) -> String {
+    let [y, m, d, h, min, sec] = calendar(s);
+    format!("{y}-{m:02}-{d:02} {h:02}:{min:02}:{sec:02} UTC")
+}
+
+/// "20261226-140509", for the name of a file or folder. In UTC.
+pub fn stamp(s: u64) -> String {
+    let [y, m, d, h, min, sec] = calendar(s);
+    format!("{y}{m:02}{d:02}-{h:02}{min:02}{sec:02}")
+}
+
 const CARD: &str = "backup.txt";
 /// In the headset's records while files are being exchanged. Outlives a stop and this program.
 pub const CUT_OFF: &str = "restore-open";
@@ -322,8 +335,7 @@ impl Saved {
         let mut made = seconds();
         let end = if before { "-before-restore" } else { "" };
         let dir = loop {
-            let [y, m, d, h, min, s] = calendar(made);
-            let dir = root.join(format!("ml1-{}-{y}{m:02}{d:02}-{h:02}{min:02}{s:02}{end}", a.serial));
+            let dir = root.join(format!("ml1-{}-{}{end}", a.serial, stamp(made)));
             if !dir.exists() {
                 break dir;
             }

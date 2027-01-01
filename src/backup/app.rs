@@ -12,6 +12,83 @@ const MOST: u64 = 900 << 20;
 
 type Files = BTreeMap<String, Vec<u8>>;
 
+/// So much data of its own is worth a word: the app may have fetched parts of itself.
+const OWN: u64 = 20 << 20;
+
+/// Why there is no copy of an app.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Why {
+    TooLarge,
+    /// Another developer's native app.
+    Foreign,
+    /// Part of the system, like on every headset.
+    Preinstalled,
+    /// The headset or this computer is too full for it.
+    NoRoom,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Trouble {
+    pub why: Why,
+    pub text: String,
+    /// The next app would fare no better.
+    pub end: bool,
+}
+
+impl From<String> for Trouble {
+    fn from(text: String) -> Trouble {
+        Trouble { why: Why::Failed, text, end: false }
+    }
+}
+
+fn no<T>(why: Why, text: String) -> Result<T, Trouble> {
+    Err(Trouble { why, text, end: false })
+}
+
+/// This computer could not keep it.
+fn here(text: String) -> Trouble {
+    Trouble { why: Why::Failed, text, end: true }
+}
+
+/// An app on this computer.
+pub struct Kept {
+    pub path: PathBuf,
+    pub title: String,
+    /// Not there before.
+    pub new: bool,
+    pub bytes: u64,
+    /// So much data of its own it has on the headset.
+    pub own: u64,
+    /// What to tell about it.
+    pub text: String,
+}
+
+/// An app of the system has no files among the added ones, and its folder looks empty over USB.
+pub fn preinstalled(app: &str) -> String {
+    let game = if app == "com.magicleap.invaders" {
+        " It only announces Dr. Grordbort's Invaders. The game itself came from Magic Leap's store under the same name, and it is not on this headset."
+    } else {
+        ""
+    };
+    format!("{app} came with the headset as a part of its system, so there is nothing to save: every headset with this system has it.{game}")
+}
+
+/// A line of `du` for the app's own data, for each person who uses the headset.
+pub fn own_cmd(app: &str) -> String {
+    format!("for d in /data/user/*/apps/{app};do [ -d $d ]&&du -sk $d;done")
+}
+
+/// The sizes in lines of `du`, in bytes.
+pub fn sizes(out: &str) -> impl Iterator<Item = u64> + '_ {
+    out.lines().filter_map(|l| l.split_once('\t')?.0.parse::<u64>().ok()).map(|k| k * 1024)
+}
+
+/// What to say about an app with this much data of its own.
+pub fn own_data(own: u64) -> Option<String> {
+    (own > OWN).then(|| format!("The app has {} of data of its own on the headset, which is not in the file: what it saved, and perhaps parts of itself that it downloaded after its first start. Without such parts the file alone may not be enough. Only a backup of the headset holds that data", size(own)))
+}
+
 /// The folder for these files, beside the backups.
 pub fn place(backups: &Path) -> PathBuf {
     backups.join("Apps")
@@ -51,7 +128,7 @@ fn unpack(archive: &[u8], sums: &str, list: &str, inside: &str) -> Res<Files> {
 }
 
 /// A package that a headset takes, its sum from before the check, and its title and version in one.
-fn package(app: &str, files: Files) -> Res<(Vec<u8>, String, String)> {
+fn package(app: &str, files: Files) -> Result<(Vec<u8>, String, String), Trouble> {
     let e = |e: ml1_mpk::Error| format!("no file can be made from {app}: {e}");
     let plain = sign::pack_files(files.into_iter().collect()).map_err(e)?;
     let data = sign::sign(&plain, &lumin::identity()?).map_err(e)?;
@@ -59,16 +136,16 @@ fn package(app: &str, files: Files) -> Res<(Vec<u8>, String, String)> {
     let sum = sha1(&data);
     let r = check::check(&data, &lumin::known_roots()).map_err(e)?;
     if r.manifest.package != app {
-        return Err(format!("the headset sent {} instead of {app}", r.manifest.package));
+        return no(Why::Failed, format!("the headset sent {} instead of {app}", r.manifest.package));
     }
     if r.good() {
         return Ok((data, sum, full_name(&r.manifest.title, &r.manifest.version)));
     }
     let why: Vec<_> = r.lines.into_iter().filter(|l| l.0 == Level::Bad).map(|l| l.1).collect();
-    Err(match r.app {
-        App::Native => format!("{} was not published in Magic Leap's store, but by a developer whose certificate the headset does not keep with the app. A copy could not be installed again, so nothing was saved. Keep the .mpk file that you installed it from. ({})", r.manifest.title, why.join("; ")),
-        _ => format!("a headset would not take a copy of {}, so nothing was saved: {}", r.manifest.title, why.join("; ")),
-    })
+    match r.app {
+        App::Native => no(Why::Foreign, format!("{} was not published in Magic Leap's store, but by a developer whose certificate the headset does not keep with the app. A copy could not be installed again, so nothing was saved. Keep the .mpk file that you installed it from. ({})", r.manifest.title, why.join("; "))),
+        _ => no(Why::Failed, format!("a headset would not take a copy of {}, so nothing was saved: {}", r.manifest.title, why.join("; "))),
+    }
 }
 
 /// "Angry Birds FPS 1.0.3.mpk", with nothing in it that a file system or a shell could misread.
@@ -162,29 +239,43 @@ fn write(to: &Path, name: &str, data: &[u8], sum: &str) -> Res<(PathBuf, bool)> 
 /// Saves the installed app `app` as a file in the folder `to`. Changes nothing on the headset. Needs
 /// the root shell: no app may read another one's files.
 pub fn save(t: &mut Talk, app: &str, to: &Path) -> Res<(PathBuf, String)> {
+    one(t, app, to).map(|k| (k.path, k.text)).map_err(|e| e.text)
+}
+
+/// The same for one of many.
+pub fn one(t: &mut Talk, app: &str, to: &Path) -> Result<Kept, Trouble> {
     // It goes into commands for a root shell.
-    let app = mldb::app_id(app)?;
+    let app = mldb::app_id(app).map_err(|e| e.to_string())?;
     t.same()?;
     let inside = format!("data/app/{app}");
-    let r = t.root(&format!("if [ -f /{inside}/manifest.xml ];then du -sk /{inside};else echo NONE;fi"))?;
-    let used = match r.split_whitespace().next().map(str::parse::<u64>) {
-        Some(Ok(k)) => k * 1024,
-        _ if r.starts_with("NONE") => return Err(format!("{app} is not among the apps that were added to this headset")),
-        _ => return Err(format!("unexpected answer: {}", r.trim())),
+    // An added app goes before one of the system with the same name, which it replaces.
+    let r = t.root(&format!(
+        "if [ -f /{inside}/manifest.xml ];then grep -q ' /{inside}[/ ]' /proc/mounts&&echo MOUNT;du -sk /{inside};{};elif [ -d /system/ml-app/{app} ];then echo SYSTEM;else echo NONE;fi",
+        own_cmd(app)
+    ))?;
+    let mut sizes = sizes(&r);
+    let used = match (r.split_whitespace().next(), sizes.next()) {
+        (Some("SYSTEM"), _) => return no(Why::Preinstalled, preinstalled(app)),
+        // The copy would leave that out without a word.
+        (Some("MOUNT"), _) => return no(Why::Failed, format!("a part of {app} lies on another disk of the headset, which this program does not know. Nothing was saved")),
+        (Some("NONE"), _) => return no(Why::Failed, format!("{app} is not among the apps that were added to this headset")),
+        (_, Some(n)) => n,
+        _ => return no(Why::Failed, format!("unexpected answer: {}", r.trim())),
     };
+    let own = sizes.sum();
     let (free, all) = take::room(t)?;
     if used > MOST {
         let backup = if free < all + take::SPARE { take::NO_ROOM } else { "A backup of the headset holds it too" };
-        return Err(format!("{app} is too large to be saved as a file ({}, at most {}). {backup}", size(used), size(MOST)));
+        return no(Why::TooLarge, format!("{app} is too large to be saved as a file ({}, at most {}). {backup}", size(used), size(MOST)));
     }
     // The headset holds the archive while it is fetched.
     let need = used + take::SPARE;
     if free < need {
-        return Err(format!("the headset needs {} of free space to pack this app, but only {} is available", size(need), size(free)));
+        return no(Why::NoRoom, format!("the headset needs {} of free space to pack this app, but only {} is available", size(need), size(free)));
     }
-    folder(to)?;
+    folder(to).map_err(here)?;
     if let Some(here) = super::free(to).filter(|f| *f < used + (50 << 20)) {
-        return Err(format!("not enough free space on this computer: only {} available", size(here)));
+        return no(Why::NoRoom, format!("not enough free space on this computer: only {} available", size(here)));
     }
     let (mut archive, mut sums, mut lists) = (vec![], String::new(), [String::new(), String::new()]);
     let r = take::fetch(t, &inside, &mut Way::new(used, 0), ["Preparing the copy", "the app", "Copying the app"], &mut |name, d| {
@@ -210,9 +301,12 @@ pub fn save(t: &mut Talk, app: &str, to: &Path) -> Res<(PathBuf, String)> {
     t.go_on()?;
     let (data, sum, title) = package(app, files)?;
     t.go_on()?;
-    let (path, new) = write(to, &name(app, &title), &data, &sum)?;
+    let (path, new) = write(to, &name(app, &title), &data, &sum).map_err(here)?;
     let mut out = if new { format!("{title} saved ({}) to:\n{}", size(data.len() as u64), path.display()) } else { format!("The same copy of {title} is there already:\n{}", path.display()) };
     out += "\n\nThe file holds the app, but nothing that was saved in it. All its contents are the same as on the headset. If you also have the original file, keep that one too.";
+    if let Some(note) = own_data(own) {
+        out += &format!("\n\n{note}.");
+    }
     // The second list has everything but links, which no package holds.
     let links = lists[0].lines().count().saturating_sub(lists[1].lines().count());
     if links > 0 {
@@ -221,7 +315,7 @@ pub fn save(t: &mut Talk, app: &str, to: &Path) -> Res<(PathBuf, String)> {
     if !clean {
         out += "\n\nA folder of this copy is still on the headset. The next backup removes it.";
     }
-    Ok((path, out))
+    Ok(Kept { path, title, new, bytes: data.len() as u64, own, text: out })
 }
 
 #[cfg(test)]
@@ -314,8 +408,8 @@ mod tests {
                     eprintln!("{app}: {n} files, {} bytes: {}", d.len(), name(app, &title));
                 }
                 Err(e) => {
-                    assert!(e.contains("not published in Magic Leap's store"), "{app}: {e}");
-                    eprintln!("{app}: {n} files: {e}");
+                    assert!(e.why == Why::Foreign && e.text.contains("not published in Magic Leap's store"), "{app}: {e:?}");
+                    eprintln!("{app}: {n} files: {}", e.text);
                 }
             }
         }
