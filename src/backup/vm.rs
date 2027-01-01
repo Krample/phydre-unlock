@@ -281,14 +281,19 @@ fn vm_an_app() {
     b.vm.sh(&format!("mkdir -p '/data/app/odd name' /data/user/1/apps/{app}/documents;dd if=/dev/zero of=/data/user/1/apps/{app}/documents/level bs=1000000 count=22 2>/dev/null"));
     b.before = b.vm.sh(LIST);
     let to = b.vm.dir.join("saved").join("Apps");
+    // As if another computer had signed it. A copy gets a list of its own.
+    b.vm.sh(&format!("echo other >{home}/digest.sha512.signed"));
+    b.before = b.vm.sh(LIST);
     // All of them, twice: the second time nothing is copied again.
     for new in [true, false] {
+        b.eyes.titles.clear();
         let run = super::apps::save_all(&mut Talk::new(&mut b.vm, &mut b.eyes, SERIAL.into()), &to).unwrap();
         let text = run.text(&to);
         eprintln!("{text}\n{:?}\n", run.system);
         let how: Vec<_> = run.apps.iter().map(|a| (a.app.as_str(), a.end.as_ref().unwrap().as_ref().map(|k| (k.new, k.own > 21_000_000)).map_err(|e| e.why))).collect();
         assert!(how.contains(&(app, Ok((new, true)))) && how.contains(&("com.other.app", Err(app::Why::Failed))) && how.len() == 2, "{how:?}");
-        assert!(text.contains("the file alone may not be enough"));
+        assert!(text.contains("the file alone may not be enough") && run.system.is_empty() && !run.complete());
+        assert_eq!(b.eyes.titles.iter().any(|t| t == "App 2 of 2: Copying the app"), new, "{:?}", b.eyes.titles);
     }
     fs::remove_dir_all(&to).unwrap();
     for new in [true, false] {

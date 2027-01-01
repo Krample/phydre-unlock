@@ -53,6 +53,8 @@ pub struct Fake {
     work: BTreeMap<String, Vec<u8>>,
     staged: BTreeMap<String, Entry>,
     polls: usize,
+    /// How many copies it began.
+    packed: usize,
     result: String,
 }
 
@@ -97,6 +99,7 @@ impl Default for Fake {
             restless: ("", 0),
             pulls: vec![],
             holds: 0,
+            packed: 0,
             batches: 0,
             sleepy: false,
             room: (1000, 90_000_000, 8),
@@ -176,6 +179,7 @@ impl Fake {
 
     /// `what`: the folders that the command names.
     fn pack(&mut self, what: &str) {
+        self.packed += 1;
         let all = std::mem::take(&mut self.files);
         self.files = all.iter().filter(|(p, _)| what.split(' ').any(|w| plan::under(p, w) || *p == w)).map(|(p, e)| (p.clone(), e.clone())).collect();
         assert!(!self.files.is_empty(), "no such folder: {what}");
@@ -307,7 +311,8 @@ impl Fake {
             added.chain(self.system.iter().map(|s| format!("S 0 {s}\n"))).collect::<String>() + "END\n"
         } else if let Some(app) = between(c, "cd /data/app/", "&&find") {
             let at = format!("data/app/{app}/");
-            let mut l: Vec<_> = self.files.iter().filter_map(|(p, e)| Some(format!("{}  ./{}\n", sha1(e.body.as_ref()?), p.strip_prefix(&at)?))).collect();
+            let list = c.contains("|grep -vxF ./digest.sha512.signed|");
+            let mut l: Vec<_> = self.files.iter().filter_map(|(p, e)| Some(format!("{}  ./{}\n", sha1(e.body.as_ref()?), p.strip_prefix(&at).filter(|p| !list || *p != "digest.sha512.signed")?))).collect();
             l.sort();
             format!("{}  -\n{}", sha1(l.concat().as_bytes()), self.own_of(app))
         } else if c.ends_with("df -k /data|tail -n 1") {
@@ -749,7 +754,7 @@ fn all_apps_as_files() {
     assert_eq!(how, [("com.a.large", Err(TooLarge)), ("com.b.broken", Err(Failed)), ("com.c.small", Ok(true)), ("com.d.foreign", Err(Foreign)), ("com.e.full", Err(NoRoom)), ("com.f.hidden", Ok(true)), (INVADERS, Ok(true))].into(), "{text}");
     assert_eq!((run.apps[0].app.as_str(), &run.system[..], &run.lost[..]), ("com.c.small", &["com.magicleap.helio".to_string()][..], &["com.nowhere.app".to_string()][..]));
     assert!(text.starts_with("3 of 7 added apps are saved in:") && text.contains("Do not remove an app that is not saved") && !run.complete(), "{text}");
-    for line in ["Too large:\n  com.a.large is too large", "cannot be saved:\n  com.d.foreign: App 3 was not published", "com.nowhere.app: the headset lists it", "file alone may not be enough:\n  App 2 0.2.0: 51 MB"] {
+    for line in ["Too large:\n  com.a.large is too large", "cannot be saved:\n  com.d.foreign: App 3 was not published", "nor among those of the system:\n  com.nowhere.app", "file alone may not be enough:\n  App 2 0.2.0: 51 MB"] {
         assert!(text.contains(line), "{line} is missing in {text}");
     }
     assert_eq!(fs::read_dir(&to).unwrap().count(), 3);
@@ -768,6 +773,15 @@ fn all_apps_as_files() {
     assert!(run.text(&to).contains("Saved before, and still the same:\n  App 6 0.2.0"));
     assert!(to.join("App 2 0.2.1.mpk").exists() && to.join("App 5 0.2.0 (2).mpk").exists());
     b.fake.files.insert("data/app/com.c.small/manifest.xml".into(), before["data/app/com.c.small/manifest.xml"].clone());
+
+    // Signed on another computer: the copy has a list of its own, and is still the same app.
+    let list = format!("data/app/{INVADERS}/digest.sha512.signed");
+    b.fake.set(&list, "another computer's");
+    let before_it = b.fake.packed;
+    let run = all(&mut b).unwrap();
+    assert!(run.apps.iter().any(|a| a.app == INVADERS && matches!(&a.end, Some(Ok(k)) if !k.new)) && run.text(&to).contains("still the same:"));
+    assert_eq!(b.fake.packed - before_it, 2, "only those that cannot be saved are tried again");
+    b.fake.files.insert(list.clone(), before[&list].clone());
     assert!(b.fake.files == before && b.fake.is_clean());
 }
 
@@ -795,6 +809,21 @@ fn saving_all_apps_can_end_early() {
     assert!(run.ended.as_deref() == Some(STOPPED) && !run.complete(), "{text}");
     assert!(text.starts_with("Stopped. 1 of 3 added apps") && text.contains("Not looked at any more:\n  com.b.two\n  com.c.three"), "{text}");
     assert!(b.fake.is_clean() && fs::read_dir(&to).unwrap().count() == 1);
+
+    // Stopped while it compares: no new copy begins.
+    b.eyes.stopped = false;
+    b.eyes.stop_at = Some(("App 1 of 3: Comparing with the copy on this computer", 1));
+    let before = b.fake.packed;
+    let run = all(&mut b, &to).unwrap();
+    assert!(run.ended.as_deref() == Some(STOPPED) && run.apps.iter().all(|a| a.end.is_none()), "{}", run.text(&to));
+    assert_eq!(b.fake.packed, before);
+
+    // All are saved. What the headset lists and nobody finds does not change that.
+    b.eyes.stop_at = None;
+    b.eyes.stopped = false;
+    b.fake.listed = "com.a.one x\ncom.nowhere.app x\n".into();
+    let run = all(&mut b, &to).unwrap();
+    assert!(run.complete() && run.lost == ["com.nowhere.app"], "{}", run.text(&to));
 
     // This computer cannot keep anything: the folder is a file.
     let mut b = bench("apps-disk");

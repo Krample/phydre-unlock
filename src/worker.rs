@@ -701,8 +701,8 @@ impl Work {
             Task::SaveApps { serial, to } => {
                 let run = self.with_root(serial, |t, _| backup::apps::save_all(t, to))?;
                 let text = run.text(to);
-                // What a person stopped is no failure, and the list still counts.
-                if run.ended.is_some_and(|e| e != STOPPED) { Err(text) } else { Ok(text) }
+                // Green only if nothing is missing: people remove an app once they have saved it.
+                if run.complete() { Ok(text) } else { Err(text) }
             }
             Task::Root(c) => self.lumin.root(c, 90),
             Task::Backup { serial, to, extra } => {

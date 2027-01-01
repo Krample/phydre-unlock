@@ -1242,7 +1242,13 @@ impl Window {
             inline_note(ui, Badge::Warning, "Unsteady connection:", words::SHAKY);
         }
         if let Some((_, r)) = s.done.as_ref().filter(|(t, _)| !matches!(t, Task::Root(_))) {
-            outcome(ui, r);
+            match (&s.done, r) {
+                // With its list. Before there is one, a failure is like any other.
+                (Some((Task::SaveApps { .. }, _)), Err(t)) if t.contains('\n') => callout(ui, Badge::Warning, "Not every app is saved", |ui| {
+                    ui.add(egui::Label::new(t).selectable(true));
+                }),
+                _ => outcome(ui, r),
+            }
         }
         if let Some((Task::SaveApp { to, .. }, Ok(_))) = &s.done {
             if button(ui, "Open folder") {

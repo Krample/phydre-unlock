@@ -811,6 +811,7 @@ fn all_apps_are_saved_with_a_list() {
     b.cable(|c| c.hold = false);
     b.wait("1 of 2 added apps are saved in:");
     b.wait("com.too.large is too large");
+    b.wait("Not every app is saved");
     assert!(to.join("Apps").join("Desk Timer 0.2.0.mpk").exists());
     b.picture();
     b.click("Copy list");

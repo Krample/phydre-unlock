@@ -39,8 +39,9 @@ fn parse(out: &str) -> Res<Look> {
 }
 
 /// One sum over the sums of all files of an installed app, whatever their order. Then its own data.
+/// Without the signed list of scripts: a copy never has the headset's, `sign` makes a new one.
 fn sum_cmd(app: &str) -> String {
-    format!("cd /data/app/{app}&&find . -type f|tr '\\n' '\\0'|xargs -0 sha1sum|sort|sha1sum;{}", app::own_cmd(app))
+    format!("cd /data/app/{app}&&find . -type f|grep -vxF ./{}|tr '\\n' '\\0'|xargs -0 sha1sum|sort|sha1sum;{}", check::LIST, app::own_cmd(app))
 }
 
 /// The same sum for a package on this computer.
@@ -50,7 +51,7 @@ fn sum_of(f: &File) -> Res<String> {
     let end = ml1_mpk::zip::Source::part(f, n - n.min(tail::LONGEST as u64), n.min(tail::LONGEST as u64) as usize).map_err(e)?;
     let z = Archive::open(f, n - tail::read(&end).map_err(e)?.map_or(0, |t| t.length as u64)).map_err(e)?;
     let mut lines = vec![];
-    for entry in z.entries.iter().filter(|e| !e.is_dir()) {
+    for entry in z.entries.iter().filter(|e| !e.is_dir() && e.name != check::LIST) {
         let mut s = Sha1::new();
         z.stream(entry, &mut |d| {
             s.update(d);
@@ -126,7 +127,8 @@ pub struct Run {
     pub apps: Vec<One>,
     /// Came with the headset.
     pub system: Vec<String>,
-    /// In the headset's list, but with files in neither place.
+    /// In the headset's list, but with files in neither place. No headset of ours has such a one, so
+    /// what it is, and whether anything is missing then, is not known.
     pub lost: Vec<String>,
     /// Why it ended before the last one.
     pub ended: Option<String>,
@@ -135,7 +137,7 @@ pub struct Run {
 impl Run {
     /// Every added app has a file now.
     pub fn complete(&self) -> bool {
-        self.ended.is_none() && self.lost.is_empty() && self.apps.iter().all(|a| matches!(a.end, Some(Ok(_))))
+        self.ended.is_none() && self.apps.iter().all(|a| matches!(a.end, Some(Ok(_))))
     }
 
     /// The list for the person.
@@ -168,13 +170,12 @@ impl Run {
         part("Too large:", failed(&[Why::TooLarge]));
         part("From another developer, cannot be saved:", failed(&[Why::Foreign]));
         part("No room:", failed(&[Why::NoRoom]));
-        let mut rest = failed(&[Why::Failed, Why::Preinstalled]);
-        rest.extend(self.lost.iter().map(|a| format!("{a}: the headset lists it, but it has no manifest.xml where added apps or those of the system lie")));
-        part("Did not work:", rest);
+        part("Did not work:", failed(&[Why::Failed, Why::Preinstalled]));
         part("Not looked at any more:", self.apps.iter().filter(|a| a.end.is_none()).map(|a| a.app.clone()).collect());
         let own = self.apps.iter().filter_map(|a| a.end.as_ref()?.as_ref().ok()).filter(|k| app::own_data(k.own).is_some()).map(|k| format!("{}: {}", k.title, size(k.own))).collect();
         part("Much data of their own on the headset, which is not in these files: what they saved, and perhaps parts that they downloaded after their first start. Without such parts the file alone may not be enough:", own);
         part("Came with the headset, nothing to save:", self.system.clone());
+        part("In the headset's list, but found neither among the added apps nor among those of the system:", self.lost.clone());
         if good < self.apps.len() {
             out += "\n\nDo not remove an app that is not saved, unless you have its original .mpk file.";
         }
@@ -209,13 +210,14 @@ pub fn save_all(t: &mut Talk, to: &Path) -> Res<Run> {
         let mut one = Talk { lumin: &mut *t.lumin, watch: &mut each, serial: t.serial.clone(), held: t.held, lost: t.lost, away: t.away };
         let r = match kept(&mut one, &app, to) {
             Ok(Some(k)) => Ok(k),
+            _ if one.go_on().is_err() => Err(STOPPED.to_string().into()),
             // Also after trouble: the copy itself will tell.
             _ => app::one(&mut one, &app, to),
         };
         (t.held, t.lost, t.away) = (one.held, one.lost, one.away);
         let end = match r {
-            // Not this app's fault.
-            Err(_) if t.go_on().is_err() => {
+            // Not this app's fault. What is known about the app stays in the list.
+            Err(e) if e.why == Why::Failed && t.go_on().is_err() => {
                 run.ended = Some(STOPPED.into());
                 None
             }
