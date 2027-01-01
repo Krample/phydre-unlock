@@ -66,6 +66,7 @@ pub fn key(path: &Path, create: bool) -> Res<RsaPrivateKey> {
     link::host_key(path)
 }
 
+pub const ONLY_ONE: &str = "connect only one headset";
 pub const NOT_OURS: &str = "the headset does not accept this computer's key. Pair again";
 
 /// Keys of this computer that a headset may know: our own, and the one that Android's tools keep,
@@ -148,11 +149,11 @@ const OLD_APP: &str = "com.magicleap.invaders";
 
 const STAGING: &str = "sync:af8816ed-7b4d-4aeb-b87c-79d85f91214e";
 
+/// Safe in a service's name, a path and a root shell's command. Later parts may begin with a digit:
+/// the store had such apps, like com.arvizio.mrsimmerse.4.0 (seen on a user's headset, 2026-12-31).
 pub fn app_id(name: &str) -> Res<&str> {
-    let part = |p: &str| {
-        p.starts_with(|c: char| c.is_ascii_alphabetic()) && p.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
-    };
-    if name.len() <= 128 && name.split('.').all(part) {
+    let part = |p: &str| !p.is_empty() && p.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_');
+    if name.len() <= 128 && name.starts_with(|c: char| c.is_ascii_alphabetic()) && name.split('.').all(part) {
         Ok(name)
     } else {
         refuse(format!("not a package name: {name}"))

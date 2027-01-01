@@ -7,6 +7,13 @@ use std::{collections::BTreeMap, fs::{self, File}, io::{BufReader, Read, Write},
 
 const SCRIPT: &str = include_str!("take.sh");
 
+/// What has to stay free on the headset beside the archive.
+pub const SPARE: u64 = 200 << 20;
+
+/// The headset packs all its data at once, so the archive needs as much room as the data itself.
+pub const NO_ROOM: &str = "A backup is not possible while the headset is more than about half full, because it first packs everything on the headset itself. \
+Do not remove an app that you cannot get again. Most apps up to about 940 MB can be saved one by one, with \"Save a copy\" under Manage apps or with \"phydre save-app\"; what was saved in them is not in that copy";
+
 /// What a backup holds.
 const ALL: &str = "data persist";
 
@@ -28,6 +35,12 @@ rm -rf $u $u.pid $u.id $u.sh $u.s";
 
 /// Where versions up to 0.6.1 packed. A backup that was cut off there must not end up in this one.
 const OLD: &str = "/data/user/1/apps/com.magicleap.invaders/documents/C1";
+
+/// Free and used room for /data, once nothing of an earlier copy that was cut off lies there any more.
+/// It would count twice: as data to pack, and as room that is missing for it. Only before a new copy.
+pub fn room(t: &mut Talk) -> Res<(u64, u64)> {
+    t.room_after(&format!("{CLEAN};rm -rf {OLD}/ud {OLD}/bk {C1}/bk;"))
+}
 
 fn poll_cmd() -> String {
     format!(
@@ -145,11 +158,11 @@ pub fn clean(t: &mut Talk, well: bool) -> bool {
 const NAMES: [&str; 7] = ["cpio", "list", "clist", "sha1", "meta", "err", "differences"];
 
 fn pack(t: &mut Talk, dir: &Path, rest: u64) -> Res<Way> {
-    let (free, used) = t.room()?;
+    let (free, used) = room(t)?;
     let mut way = Way::new(used, rest);
-    let need = used + (200 << 20);
+    let need = used + SPARE;
     if free < need {
-        return Err(format!("the headset needs {} of temporary free space to pack its data, but only {} is available. Remove some apps first", size(need), size(free)));
+        return Err(format!("the headset needs {} of temporary free space to pack its data, but only {} is available. {NO_ROOM}", size(need), size(free)));
     }
     if let Some(here) = super::free(dir).filter(|f| *f < need) {
         return Err(format!("not enough free space on this computer: needs up to {}, only {} available. Choose another folder", size(need), size(here)));

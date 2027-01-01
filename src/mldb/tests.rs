@@ -16,6 +16,8 @@ struct Fake {
     silent: bool,
     says: &'static str,
     refuses: bool,
+    /// Answers an offered key with one more question for a signature.
+    turns_down: bool,
 }
 
 impl Fake {
@@ -49,6 +51,7 @@ impl Fake {
                 self.trusted = Some(parse_public(d));
                 self.reply(b"CNXN", 0x0100_0000, 4096, b"device::\0");
             }
+            b"AUTH" if self.turns_down => self.reply(b"AUTH", 1, 0, &token),
             b"AUTH" => {}
             b"OPEN" => {
                 let name = String::from_utf8_lossy(&d[..d.len() - 1]).into_owned();
@@ -298,4 +301,40 @@ fn a_restart_may_end_in_nonsense_but_not_in_a_no() {
     }
     assert!(restart(Some(header(b"CLSE", 9, 1)), "not allowed", false).unwrap_err().contains("not allowed"));
     assert!(restart(None, "", true).unwrap_err().contains("refused the service"));
+}
+
+/// Both came from the store and were on a user's headset (31 December 2026).
+#[test]
+fn names_of_apps() {
+    for good in ["com.a.b", "release.5.0.mrsimmerse.arvizio.io", "com.arvizio.mrsimmerse.4.0", "a_b.c_1", "a"] {
+        assert_eq!(app_id(good).unwrap(), good);
+    }
+    for bad in ["", ".", "a.", ".a", "a..b", "../x", "a/b", "-f", "a.-f", "a b", "a;b", "a'b", "a$b", "a\nb", "1.a", "_a", "ä.b", &"a".repeat(129)] {
+        assert!(app_id(bad).is_err(), "{bad}");
+    }
+}
+
+/// A user's new headset asked for a signature again within seconds, with nobody asked. That is no
+/// "pair again": the person needs the way to the pairing help.
+#[test]
+fn a_new_key_that_is_turned_down_at_once() {
+    let k = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+    let mut f = Fake { turns_down: true, ..Default::default() };
+    assert_eq!(Link::new(&mut f).connect(&k, true).unwrap_err().to_string(), NO_TRUST);
+    assert_eq!(Link::new(&mut f).connect(&k, false).unwrap_err().to_string(), NOT_OURS);
+}
+
+#[test]
+fn a_headset_that_does_not_run_is_not_called_absent() {
+    use super::usb::absent;
+    use crate::{engine::DO_NOT_START, usb::Mode};
+    assert!(absent(&[], true).contains("no headset found"));
+    let (fast, dark) = (absent(&[Mode::Fastboot], false), absent(&[Mode::Recovery], false));
+    assert!(fast.contains("fastboot") && fast.contains("press Power"));
+    assert!(dark.contains("recovery mode") && dark.contains("Check it first") && !dark.contains("press Power"));
+    // Half changed, it must stay off.
+    for m in [Mode::Fastboot, Mode::Recovery] {
+        let t = absent(&[m], true);
+        assert!(t.contains(DO_NOT_START) && !t.contains("press Power"), "{t}");
+    }
 }

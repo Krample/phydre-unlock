@@ -107,6 +107,9 @@ pub fn progress(p: Progress, changes: bool) -> Now {
     Now { title, text, done, pace: None }
 }
 
+/// The cable comes and goes. A hub helped one user (2026-12-31); the way in was never tried through one.
+pub const SHAKY: &str = "The USB connection keeps dropping. Try another cable and another USB port. For one user a USB hub helped: that is fine for apps and backups, but for setup, undo and Check the headset, plug the headset directly into the computer.";
+
 /// "45 seconds", "2 min 5 s".
 fn minutes(s: u32) -> String {
     if s < 60 { format!("{s} second{}", if s == 1 { "" } else { "s" }) } else { format!("{} min {} s", s / 60, s % 60) }
@@ -159,8 +162,8 @@ pub fn plan(p: &Plan, goal: &Goal) -> String {
         n => format!("{n} blocks (4 kB each) in system partition {}{}", p.system.slot.letter().to_uppercase(), if p.mode.is_some() { " and 1 verification byte" } else { "" }),
     };
     let alone = if *goal == Goal::AsShipped && p.mode.is_some() { "\n\nWarning: only continue if a system check found that nothing else was changed. If another tool changed anything, the headset keeps restarting. \"Undo the unlock\" without this option ends that." } else { "" };
-    // Every change so far was made to a system A.
-    let other = if p.system.slot == crate::capture::Slot::B { "\n\nNote: this headset starts from its system partition B. Phydre has only changed headsets that start from A. The blocks are the same and are checked the same way, but you would be the first." } else { "" };
+    // One system B was changed so far (a user's report, 31 December 2026).
+    let other = if p.system.slot == crate::capture::Slot::B { "\n\nNote: this headset starts from its system partition B. Phydre has changed one headset like this so far: it started normally and paired. The blocks are the same as on A and are checked the same way." } else { "" };
     let more = if p.more { " Any unfinished changes from an earlier run will also be cleaned up." } else { "" };
     format!("{what}{gone}{more}\n\nYour personal data, calibration, and boot files are not touched. A copy of the original system blocks is saved on this computer so this can be undone.{alone}{other}\n\nWrites: {size}.")
 }

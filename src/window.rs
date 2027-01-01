@@ -52,6 +52,7 @@ pub struct Window {
     root_consent: bool,
     log_notice: String,
     /// Optional user-started 15-second hold timer on button-hold screens.
+    /// When the 15 seconds begin. A few seconds ahead of the click, see [`LEAD`].
     hold_timer: Option<f64>,
     /// Live under-the-hood console toggle during running tasks (default hidden).
     show_console: bool,
@@ -565,6 +566,9 @@ impl Window {
         if let Some(e) = &s.usb_trouble {
             ui.colored_label(BAD_TEXT, e);
         }
+        if s.shaky {
+            inline_note(ui, Badge::Warning, "Unsteady connection:", words::SHAKY);
+        }
         let connected = s.seen.iter().any(|x| x.trouble.is_none());
         if let Some((Task::AllowUsb, r)) = &s.done {
             // Once a healthy headset is detected, hide the stale "unplug and reconnect" success notice.
@@ -719,6 +723,7 @@ impl Window {
             None => {}
         }
         if let Some(t) = help_need {
+            self.hold_timer = None;
             // The worker is busy with the unlock, so this runs beside it. Keep Stop and Session log reachable.
             let (title, text) = words::need(Need::Help(t));
             callout(ui, Badge::Warning, title, |ui| {
@@ -777,15 +782,21 @@ impl Window {
                     match self.hold_timer {
                         None => {
                             if ui.button("Start 15s hold timer").clicked() {
-                                self.hold_timer = Some(now);
+                                self.hold_timer = Some(now + LEAD);
                             }
-                            ui.weak("Optional: click when you start holding both buttons");
+                            ui.weak("Optional: 3 seconds to get ready first");
                         }
                         Some(started) => {
-                            let elapsed = (now - started).max(0.0);
-                            if elapsed < 15.0 {
+                            let elapsed = now - started;
+                            if elapsed < 0.0 {
+                                let left = (-elapsed).ceil() as u32;
+                                ui.label(slate::bold(&format!("Pick up the Lightpack. Start holding both buttons in {left}…"), 15.5).color(WAIT_TEXT));
+                                ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+                            } else if elapsed < 15.0 {
                                 let left = (15.0 - elapsed).ceil() as u32;
-                                ui.label(slate::bold(&format!("Keep holding… {left}s left"), 15.5).color(ACCENT));
+                                // The change of words is the signal to begin.
+                                let word = if elapsed < 2.0 { "Now! Hold both buttons…" } else { "Keep holding…" };
+                                ui.label(slate::bold(&format!("{word} {left}s left"), 15.5).color(ACCENT));
                                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
                             } else {
                                 ui.label(slate::bold("15 seconds! Let go of both buttons now.", 15.5).color(GOOD));
@@ -896,7 +907,10 @@ impl Window {
         if copies(Some(t)) {
             return self.copied(ui, nav, s, t, r);
         }
+        self.hold_timer = None;
         let failed = matches!(r, Err(e) if !e.starts_with(STOPPED));
+        // An unfinished change always needs another try.
+        let hopeless = matches!(r, Err(e) if e.contains(about::FINAL) && !e.contains(DO_NOT_START));
         match r {
             Ok(text) if matches!(t, Task::Status) => {
                 ui.label(big("System changes"));
@@ -933,7 +947,7 @@ impl Window {
                 callout(ui, Badge::Error, failure(t), |ui| {
                     ui.label(RichText::new(sentence(e)).size(15.5));
                 });
-                ui.label("Click Try again to resume, or save a diagnostic report.");
+                ui.label(if hopeless { "Save a diagnostic report if you want to share what was found." } else { "Click Try again to resume, or save a diagnostic report." });
             }
         }
         if failed && !self.note.is_empty() {
@@ -951,11 +965,11 @@ impl Window {
             if matches!(t, Task::PairingHelp(_)) && r.is_ok() && main_button(ui, "Connect", true) {
                 return self.go(Page::Connect);
             }
-            if r.is_err() && main_button(ui, "Try again", true) {
+            if r.is_err() && !hopeless && main_button(ui, "Try again", true) {
                 self.note.clear();
                 self.worker.start(t.clone());
             }
-            if failed && button(ui, "Save report…") {
+            if hopeless && main_button(ui, "Save report…", true) || failed && !hopeless && button(ui, "Save report…") {
                 self.save_report(s);
             }
             if back(ui, "Home") {
@@ -978,6 +992,15 @@ impl Window {
         self.dark = s.seen.iter().any(|x| x.mode != Mode::Lumin).then(|| self.dark.unwrap_or(now));
         let dark = self.dark.is_some_and(|t| now - t > 6.0);
         if matches!(s.busy, Some(Task::Finish(_) | Task::Apps)) {
+            nav.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if self.stopping {
+                    // One question to the headset is never broken off.
+                    ui.weak("Stopping. This can take up to 90 seconds if the headset is still asking.");
+                } else if button(ui, "Stop") {
+                    self.worker.stop();
+                    self.stopping = true;
+                }
+            });
             ui.label(big("Check inside the headset"));
             return card(ui, ACCENT, |ui| {
                 ui.label(RichText::new("Put the headset on. It may ask to allow USB debugging. Check the box to always trust this computer, then accept with the Control.\n\nNo prompt? This computer may already be trusted. Just wait a moment.").size(16.5));
@@ -1001,6 +1024,10 @@ impl Window {
                 self.ready_serial = s.about.as_ref().map(|a| a.serial.clone());
                 return self.go(Page::Ready);
             }
+            Some((Task::Finish(_) | Task::Apps, Err(e))) if e == STOPPED => self.worker.clear(),
+            // It is not running, so "Try again" could only fail again. The page below says what to do,
+            // also when a change is not finished. The way to the pairing help stays: that starts here too.
+            Some((Task::Finish(_), Err(e))) if dark && e != crate::mldb::NO_TRUST => self.worker.clear(),
             Some((Task::Finish(_), Err(e))) => {
                 let e = e.clone();
                 return self.not_connected(ui, nav, s, &e);
@@ -1200,6 +1227,9 @@ impl Window {
         } else {
             inline_note(ui, Badge::Warning, "No headset connected:", "Connect one awake Magic Leap One headset over USB-C to manage apps.");
         }
+        if s.shaky {
+            inline_note(ui, Badge::Warning, "Unsteady connection:", words::SHAKY);
+        }
         if let Some((_, r)) = s.done.as_ref().filter(|(t, _)| !matches!(t, Task::Root(_))) {
             outcome(ui, r);
         }
@@ -1296,9 +1326,25 @@ impl Window {
                 self.worker.start(Task::Apps);
             }
         });
-        if back(nav, "Back") {
-            self.go(Page::Start);
-        }
+        // Each app has a "Stop" of its own, so these say what they stop. Down here nothing moves when they go.
+        let what = match &s.busy {
+            Some(Task::SaveApp { .. }) => Some("Stop copying"),
+            Some(Task::Apps | Task::Finish(_)) => Some("Stop connecting"),
+            _ => None,
+        };
+        nav.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if let Some(what) = what {
+                if self.stopping {
+                    ui.weak("Stopping safely…");
+                } else if button(ui, what) {
+                    self.worker.stop();
+                    self.stopping = true;
+                }
+            }
+            if back(ui, "Back") {
+                self.go(Page::Start);
+            }
+        });
         if s.apps.is_empty() && free {
             ui.add_space(6.0);
             ui.weak("No apps listed yet. Click Refresh or drop an .mpk file above.");
@@ -2189,6 +2235,9 @@ const CONFIRM_DELAY: f64 = 0.8;
 /// Brief delay after a page/plan/busy transition so a double-click cannot hit the next screen's nav button.
 const NAV_GUARD: f64 = 0.45;
 
+/// Seconds between the click on the timer and "now": both hands are needed for the buttons.
+const LEAD: f64 = 3.0;
+
 fn needs_root(e: &str) -> bool {
     e.contains("root access") || e.contains("root shell") || e.contains("root channel")
 }
@@ -2213,7 +2262,7 @@ fn cancellable(s: &Shown) -> bool {
     {
         return false;
     }
-    matches!(s.busy, Some(Task::Unlock { .. } | Task::Undo(_) | Task::PairingHelp(_) | Task::Status | Task::Backup { .. } | Task::Restore { .. }))
+    matches!(s.busy, Some(Task::Unlock { .. } | Task::Undo(_) | Task::PairingHelp(_) | Task::Status | Task::Backup { .. } | Task::Restore { .. } | Task::Finish(_) | Task::Apps | Task::SaveApp { .. }))
 }
 
 /// So many of them in the list of what agents did.
@@ -2289,6 +2338,7 @@ fn outcome(ui: &mut Ui, r: &Result<String, String>) {
         Ok(t) if !t.is_empty() => card(ui, GOOD, |ui| {
             ui.add(egui::Label::new(t).selectable(true));
         }),
+        Err(t) if t == STOPPED => drop(ui.weak("Stopped.")),
         Err(t) if !t.is_empty() => callout(ui, Badge::Error, "Action failed", |ui| {
             ui.add(egui::Label::new(sentence(t)).selectable(true));
         }),

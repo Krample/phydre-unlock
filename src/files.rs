@@ -79,7 +79,8 @@ pub fn report(home: &Path, log: &[String]) -> String {
     }
     let mut names: Vec<String> = fs::read_dir(home).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
     names.sort();
-    for (i, n) in names.iter().enumerate() {
+    let mut count = 0;
+    for n in &names {
         let dir = home.join(n);
         if !dir.is_dir() {
             continue;
@@ -89,7 +90,8 @@ pub fn report(home: &Path, log: &[String]) -> String {
         if about.is_none() && journal.is_none() {
             continue;
         }
-        out += &format!("\n--- headset {}\n", i + 1);
+        count += 1;
+        out += &format!("\n--- headset {count}\n");
         if let Some(a) = about {
             for l in a.lines().filter(|l| l.starts_with("name=") || l.starts_with("release=")) {
                 out += &format!("{l}\n");

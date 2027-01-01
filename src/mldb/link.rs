@@ -140,6 +140,9 @@ impl<T: Transport> Link<T> {
                 self.send(b"AUTH", 3, 0, &super::public_text(key))?;
                 p = match self.receive(self.patience) {
                     Err(Error::Io(e)) if e.kind() == io::ErrorKind::TimedOut => return refuse(super::NO_TRUST),
+                    // It can also ask for a signature again within seconds, without a question to
+                    // anybody (a user's new headset, 2026-12-31). This was the pairing already.
+                    Ok(p) if &p.cmd == b"AUTH" => return refuse(super::NO_TRUST),
                     other => other?,
                 };
             }

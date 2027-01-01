@@ -38,6 +38,10 @@ pub struct Fake {
     /// How often it was asked for many partitions at once.
     pub batches: usize,
     pub sleepy: bool,
+    /// Used and free kB on /data, and the kB of each app.
+    pub room: (u64, u64, u64),
+    /// kB on /data that an earlier copy left there when it was cut off.
+    pub left: u64,
     out: BTreeMap<String, Vec<u8>>,
     drop: BTreeMap<String, Vec<u8>>,
     work: BTreeMap<String, Vec<u8>>,
@@ -89,6 +93,8 @@ impl Default for Fake {
             holds: 0,
             batches: 0,
             sleepy: false,
+            room: (1000, 90_000_000, 8),
+            left: 0,
             out: BTreeMap::new(),
             drop: BTreeMap::new(),
             work: BTreeMap::new(),
@@ -264,9 +270,13 @@ impl Fake {
             self.holds += 1;
             if self.sleepy { String::new() } else { "HELD\n".into() }
         } else if let Some(app) = between(c, "if [ -f /", "/manifest.xml ]") {
-            if self.files.contains_key(&format!("{app}/manifest.xml")) { format!("8\t/{app}\n") } else { "NONE\n".into() }
-        } else if c.starts_with("df -k /data") {
-            "/dev/block/dm-0 100000000 1000 90000000 1% /data\n".into()
+            if self.files.contains_key(&format!("{app}/manifest.xml")) { format!("{}\t/{app}\n", self.room.2) } else { "NONE\n".into() }
+        } else if c.ends_with("df -k /data|tail -n 1") {
+            if c.contains("rm -rf $u $u.pid") {
+                self.left = 0;
+                self.out.retain(|n, _| !n.starts_with("ud/"));
+            }
+            format!("/dev/block/dm-0 100000000 {} {} 1% /data\n", self.room.0 + self.left, self.room.1 - self.left)
         } else if c.contains("echo STARTED") && c.contains("ud.sh") || c.contains(">$u.sh <<'END'") {
             self.pack(between(c, " w='", "'").unwrap());
             "STARTED\n".into()
@@ -546,6 +556,63 @@ fn there_and_back() {
     let mut want = changed;
     want.insert("data/app/list".into(), b.fake.files["data/app/list"].clone());
     assert_eq!(b.fake.files, want);
+}
+
+/// What a user met with 82.5 GB of apps: the advice must not cost anybody an app.
+#[test]
+fn a_full_headset_gets_honest_advice() {
+    crate::tests::own_home();
+    let mut b = Bench::new("full");
+    b.fake.room = (80_500_000, 24_600_000, 1_300_000);
+    let e = b.take(Extra::Nothing).unwrap_err();
+    assert!(e.contains("82.6 GB") && e.contains("25.2 GB") && e.contains("Do not remove an app that you cannot get again"), "{e}");
+    let to = std::env::temp_dir().join(format!("ml1-full-{}", std::process::id()));
+    let save = |b: &mut Bench| {
+        let serial = b.fake.serial.clone();
+        app::save(&mut Talk::new(&mut b.fake, &mut b.eyes, serial), crate::lumin::FIRST, &to).unwrap_err()
+    };
+    let any = b.fake.files.values().find(|f| f.body.is_some()).unwrap().clone();
+    b.fake.files.insert(format!("data/app/{}/manifest.xml", crate::lumin::FIRST), any);
+    let e = save(&mut b);
+    assert!(e.contains("too large") && e.contains("A backup is not possible") && !e.contains("holds it too"), "{e}");
+    b.fake.room.0 = 2_000_000;
+    let e = save(&mut b);
+    assert!(e.contains("A backup of the headset holds it too"), "{e}");
+    assert!(!to.exists(), "nothing was made here");
+}
+
+/// Half of the room was taken by a copy that was cut off with the cable. It must not stop the next one.
+#[test]
+fn leftovers_do_not_count_as_data() {
+    crate::tests::own_home();
+    let mut b = Bench::new("leftovers");
+    // Small, because this computer needs room for it too. As it was: 350 MB to pack, with 150 MB of room.
+    (b.fake.room, b.fake.left) = ((100_000, 400_000, 100_000), 250_000);
+    b.take(Extra::Nothing).unwrap();
+    assert_eq!(b.fake.left, 0);
+
+    let made = crate::lumin::prepare(crate::lumin::first_app().unwrap()).unwrap();
+    b.fake.add_app(crate::lumin::FIRST, &made.data);
+    b.fake.left = 250_000;
+    let (serial, to) = (b.fake.serial.clone(), b.dir.join("saved").join("Apps"));
+    app::save(&mut Talk::new(&mut b.fake, &mut b.eyes, serial), crate::lumin::FIRST, &to).unwrap();
+    assert!(b.fake.left == 0 && b.fake.is_clean());
+}
+
+/// Stopped at each part of the work: nothing stays on the headset, and no file here.
+#[test]
+fn saving_an_app_can_be_stopped() {
+    crate::tests::own_home();
+    let made = crate::lumin::prepare(crate::lumin::first_app().unwrap()).unwrap();
+    for at in ["Preparing the copy", "Copying the app", "Checking the copy"] {
+        let mut b = Bench::new("app-stop");
+        b.fake.add_app(crate::lumin::FIRST, &made.data);
+        b.eyes.stop_at = Some((at, 1));
+        let (serial, to) = (b.fake.serial.clone(), b.dir.join("saved").join("Apps"));
+        let r = app::save(&mut Talk::new(&mut b.fake, &mut b.eyes, serial), crate::lumin::FIRST, &to);
+        assert_eq!(r.unwrap_err(), STOPPED, "{at}");
+        assert!(b.fake.is_clean() && fs::read_dir(&to).unwrap().count() == 0, "{at}");
+    }
 }
 
 /// The copy is the installed app, passes the check of an install, and the headset stays as it was.

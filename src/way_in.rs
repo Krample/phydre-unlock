@@ -136,7 +136,7 @@ struct Signs {
     died: Option<usize>,
     /// All requests were sent, whether or not one of them was seen to fail.
     requests: bool,
-    /// It took more than the one packet that it was ready for.
+    /// It took an empty packet after the requests.
     listens: bool,
 }
 
@@ -245,7 +245,9 @@ fn steps(chip: &mut dyn Chip, program: &[u8], places: usize, progress: &mut dyn 
             seen.push(format!("empty packet {n} {first} after {} ms", begin.elapsed().as_millis()));
             s.chip.send(&[], LONG).map_err(|e| format!("empty packet {n}, twice: {e}"))?;
         }
-        signs.listens = n > 0;
+        // With seven places too many the jump before was the last packet that it took, so not even the
+        // first of these arrives. A later one can also be lost to the usual miss.
+        signs.listens = true;
     }
     if signs.died == Some(0) {
         // The rest could be sent, but the dispatcher may be whole, so the program may not start.
@@ -371,6 +373,8 @@ pub(crate) mod tests {
         overwritten: bool,
         ended: bool,
         after_end: usize,
+        /// The usual miss: the chip reports an error by itself after the first empty packet.
+        unlucky: bool,
         good: Record,
     }
     impl Ring {
@@ -388,6 +392,7 @@ pub(crate) mod tests {
                 overwritten: false,
                 ended: false,
                 after_end: 0,
+                unlucky: false,
                 good: Record::default(),
             };
             (0..before).for_each(|_| r.entry().unwrap());
@@ -419,6 +424,9 @@ pub(crate) mod tests {
             if self.ended || self.after_end > 0 {
                 self.after_end += 1;
                 return if self.after_end > 1 { Err("Operation timed out".into()) } else { Ok(()) };
+            }
+            if self.unlucky && d.is_empty() {
+                self.after_end = 1;
             }
             if self.started && d.len() == 0x10 {
                 match self.zeroed {
@@ -477,6 +485,19 @@ pub(crate) mod tests {
         for (before, request) in [(35, 11), (36, 9), (37, 7), (38, 5), (39, 3), (40, 1), (41, 0)] {
             let (mark, why) = sign(before).unwrap_err();
             assert!(mark == 4 && why.starts_with("empty packet ") && why.contains(&format!("request {request} Operation")), "{before}: {why}");
+        }
+    }
+
+    /// Try 14 on a user's Linux computer (31 December 2026): 20 questions, request 0 and empty packet 1
+    /// failed. 0.8.3 went on with 16 and a half, seven places less, and lost four tries.
+    #[test]
+    fn a_count_too_small_is_seen_in_an_unlucky_try_too() {
+        for (before, next) in [(34, 42), (35, 42), (43, 33)] {
+            let mut r = Ring { unlucky: true, ..Ring::new(before) };
+            let m = open(&mut r, &[1; 64], 40, &mut |_| ()).unwrap_err();
+            assert!(m.mark == 4 && m.why.contains("request 0 "), "{}", m.why);
+            assert_eq!(m.why.starts_with("empty packet 1, twice"), next == 42, "{}", m.why);
+            assert_eq!(m.places, Some(next), "{before}");
         }
     }
 
