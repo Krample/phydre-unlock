@@ -40,6 +40,12 @@ pub struct Fake {
     pub sleepy: bool,
     /// Used and free kB on /data, and the kB of each app.
     pub room: (u64, u64, u64),
+    /// kB of single apps, and of what they have saved themselves.
+    pub sizes: BTreeMap<String, u64>,
+    pub own: BTreeMap<String, u64>,
+    /// Apps of the system, and what the headset's list of apps has.
+    pub system: Vec<&'static str>,
+    pub listed: String,
     /// kB on /data that an earlier copy left there when it was cut off.
     pub left: u64,
     out: BTreeMap<String, Vec<u8>>,
@@ -47,6 +53,11 @@ pub struct Fake {
     work: BTreeMap<String, Vec<u8>>,
     staged: BTreeMap<String, Entry>,
     polls: usize,
+    /// A file that it cannot read, and whether what it packed cannot be removed.
+    pub unread: Option<String>,
+    pub stays: bool,
+    /// How many copies it began.
+    packed: usize,
     result: String,
 }
 
@@ -91,9 +102,16 @@ impl Default for Fake {
             restless: ("", 0),
             pulls: vec![],
             holds: 0,
+            packed: 0,
+            unread: None,
+            stays: false,
             batches: 0,
             sleepy: false,
             room: (1000, 90_000_000, 8),
+            sizes: BTreeMap::new(),
+            own: BTreeMap::new(),
+            system: vec![],
+            listed: String::new(),
             left: 0,
             out: BTreeMap::new(),
             drop: BTreeMap::new(),
@@ -150,8 +168,23 @@ impl Fake {
         }
     }
 
+    /// The same app under another name.
+    pub fn add_named(&mut self, app: &str, package: &[u8]) {
+        self.add_app(app, package);
+        let m = format!("data/app/{app}/manifest.xml");
+        let new = String::from_utf8_lossy(self.body(&m)).replace(crate::lumin::FIRST, app);
+        self.set(&m, &new);
+    }
+    fn size_of(&self, app: &str) -> u64 {
+        self.sizes.get(app).copied().unwrap_or(self.room.2)
+    }
+    fn own_of(&self, app: &str) -> String {
+        self.own.get(app).map_or(String::new(), |k| format!("{k}\t/data/user/1/apps/{app}\n"))
+    }
+
     /// `what`: the folders that the command names.
     fn pack(&mut self, what: &str) {
+        self.packed += 1;
         let all = std::mem::take(&mut self.files);
         self.files = all.iter().filter(|(p, _)| what.split(' ').any(|w| plan::under(p, w) || *p == w)).map(|(p, e)| (p.clone(), e.clone())).collect();
         assert!(!self.files.is_empty(), "no such folder: {what}");
@@ -161,10 +194,11 @@ impl Fake {
 
     fn pack_here(&mut self) {
         let list: String = self.files.keys().map(|k| k.clone() + "\n").collect();
-        // The archive has the folders too.
+        let packed: String = self.files.iter().filter(|(_, e)| !e.rights.0.starts_with('l')).map(|(k, _)| k.clone() + "\n").collect();
+        // The archive has the folders too, but no links.
         let mut cpio = vec![];
         let mut c = CpioWriter::new(&mut cpio);
-        for (n, e) in &self.files {
+        for (n, e) in self.files.iter().filter(|(_, e)| !e.rights.0.starts_with('l')) {
             match &e.body {
                 Some(b) => c.file(n, 1, b.len() as u64, &mut &b[..]).unwrap(),
                 None => c.header(n, 0o40755, 1, 0).unwrap(),
@@ -173,7 +207,7 @@ impl Fake {
         c.finish().unwrap();
         let meta = self.files.iter().map(|(p, e)| line(p, e)).collect::<String>();
         let (a, b) = cpio.split_at(1000);
-        let all = vec![("clist", list.clone().into()), ("err", vec![]), ("list", list.into()), ("meta", meta.into()), ("sha1", Self::sums_of(&self.files).into()), ("xaaa", a.to_vec()), ("xaab", b.to_vec())];
+        let all = vec![("clist", packed.into()), ("err", vec![]), ("list", list.into()), ("meta", meta.into()), ("sha1", Self::sums_of(&self.files).into()), ("xaaa", a.to_vec()), ("xaab", b.to_vec())];
         self.result = self.publish("ud", all);
         self.polls = 0;
     }
@@ -270,7 +304,25 @@ impl Fake {
             self.holds += 1;
             if self.sleepy { String::new() } else { "HELD\n".into() }
         } else if let Some(app) = between(c, "if [ -f /", "/manifest.xml ]") {
-            if self.files.contains_key(&format!("{app}/manifest.xml")) { format!("{}\t/{app}\n", self.room.2) } else { "NONE\n".into() }
+            let name = app.trim_start_matches("data/app/");
+            if self.files.contains_key(&format!("{app}/manifest.xml")) {
+                format!("{}\t/{app}\n{}", self.size_of(name), self.own_of(name))
+            } else if self.system.contains(&name) {
+                "SYSTEM\n".into()
+            } else {
+                "NONE\n".into()
+            }
+        } else if c.ends_with("echo END") {
+            let added = self.files.keys().filter_map(|p| p.strip_prefix("data/app/")?.strip_suffix("/manifest.xml")).map(|a| format!("A {} {a}\n", self.size_of(a)));
+            added.chain(self.system.iter().map(|s| format!("S 0 {s}\n"))).collect::<String>() + "END\n"
+        } else if let Some(app) = between(c, "cd /data/app/", "&&{ f()") {
+            let at = format!("data/app/{app}/");
+            let list = c.contains("|grep -vxF ./digest.sha512.signed;}");
+            let mut l: Vec<_> = self.files.iter().filter_map(|(p, e)| Some(format!("{}  ./{}\n", sha1(e.body.as_ref()?), p.strip_prefix(&at).filter(|f| self.unread.as_ref() != Some(p) && (!list || *f != "digest.sha512.signed"))?))).collect();
+            let n = l.len() + self.unread.iter().filter(|p| p.starts_with(&at)).count();
+            l.sort();
+            let links = self.files.iter().filter(|(p, e)| p.starts_with(&at) && e.rights.0.starts_with('l')).count();
+            format!("{}  -\nN {n}\nL {links}\n{}", sha1(l.concat().as_bytes()), self.own_of(app))
         } else if c.ends_with("df -k /data|tail -n 1") {
             if c.contains("rm -rf $u $u.pid") {
                 self.left = 0;
@@ -283,6 +335,8 @@ impl Fake {
         } else if c.contains("echo READY") {
             self.polls += 1;
             if self.polls < 3 { "WAIT 1\n".into() } else { format!("READY\n{}", self.result) }
+        } else if c.contains("rm -rf $u $u.pid") && self.stays {
+            String::new()
         } else if c.contains("rm -rf $u $u.pid") {
             self.out.retain(|n, _| !n.starts_with("ud/"));
             "CLEAN\n".into()
@@ -392,7 +446,7 @@ impl Lumin for Fake {
         self.pair()
     }
     fn packages(&mut self) -> Res<String> {
-        Ok(String::new())
+        Ok(self.listed.clone())
     }
     fn battery(&mut self) -> Res<String> {
         Ok(String::new())
@@ -651,6 +705,162 @@ fn an_app_as_a_file() {
     assert_eq!(b.fake.files, before);
     assert_eq!(fs::read_dir(&to).unwrap().count(), 1, "nothing half stays here");
     assert!(b.saved().is_empty(), "the folder is no backup");
+}
+
+/// "It comes empty": the app is a part of the system, and for Invaders not even the game.
+#[test]
+fn an_app_of_the_system_says_so() {
+    crate::tests::own_home();
+    let mut b = Bench::new("app-system");
+    b.fake.system = vec!["com.magicleap.helio", INVADERS];
+    let to = b.dir.join("Apps");
+    let save = |b: &mut Bench, app: &str| {
+        let serial = b.fake.serial.clone();
+        app::one(&mut Talk::new(&mut b.fake, &mut b.eyes, serial), app, &to).map(|k| k.text)
+    };
+    let e = save(&mut b, "com.magicleap.helio").unwrap_err();
+    assert!(e.why == app::Why::Preinstalled && e.text.contains("came with the headset") && !e.text.contains("Grordbort"), "{e:?}");
+    assert!(save(&mut b, INVADERS).unwrap_err().text.contains("The game itself came from Magic Leap's store"));
+    assert!(!to.exists());
+    // The game from the store takes the place of the one of the system, and is an app like any other.
+    b.fake.add_named(INVADERS, &crate::lumin::prepare(crate::lumin::first_app().unwrap()).unwrap().data);
+    b.fake.own.insert(INVADERS.into(), 300_000);
+    let text = save(&mut b, INVADERS).unwrap();
+    assert!(text.contains(" saved (") && text.contains("The app has 307 MB of data of its own"), "{text}");
+}
+
+const INVADERS: &str = "com.magicleap.invaders";
+
+#[test]
+fn all_apps_as_files() {
+    crate::tests::own_home();
+    let mut b = Bench::new("apps");
+    let made = crate::lumin::prepare(crate::lumin::first_app().unwrap()).unwrap().data;
+    for (i, app) in ["com.a.large", "com.b.broken", "com.c.small", "com.d.foreign", "com.e.full", "com.f.hidden", INVADERS].into_iter().enumerate() {
+        b.fake.add_named(app, &made);
+        let m = format!("data/app/{app}/manifest.xml");
+        // Each with a title of its own.
+        let titled = String::from_utf8_lossy(b.fake.body(&m)).replace("Desk Timer", &format!("App {i}"));
+        b.fake.set(&m, &titled);
+    }
+    b.fake.sizes = [("com.a.large", 2_000_000), ("com.e.full", 800_000), ("com.c.small", 4)].map(|(a, k)| (a.to_string(), k)).into();
+    b.fake.room.1 = 900_000;
+    b.fake.own = [("com.c.small", 50_000), ("com.f.hidden", 10)].map(|(a, k)| (a.to_string(), k)).into();
+    b.fake.set("data/app/com.b.broken/manifest.xml", "<manifest");
+    let native = String::from_utf8_lossy(b.fake.body("data/app/com.d.foreign/manifest.xml")).replace("bin/index.js", "bin/app");
+    b.fake.set("data/app/com.d.foreign/manifest.xml", &native);
+    b.fake.files.insert("data/app/com.d.foreign/bin/app".into(), entry("-rwxr-xr-x", Some(&[&b"\x7fELF\x02\x01\x01"[..], &[0; 200]].concat())));
+    b.fake.system = vec!["com.magicleap.helio", INVADERS];
+    b.fake.listed = "com.a.large x\ncom.b.broken x\ncom.c.small x\ncom.magicleap.helio x\ncom.magicleap.invaders x\ncom.nowhere.app x\n".into();
+    let (before, to) = (b.fake.files.clone(), b.dir.join("saved").join("Apps"));
+    let all = |b: &mut Bench| {
+        let serial = b.fake.serial.clone();
+        apps::save_all(&mut Talk::new(&mut b.fake, &mut b.eyes, serial), &to)
+    };
+    let run = all(&mut b).unwrap();
+    let text = run.text(&to);
+    let how: BTreeMap<_, _> = run.apps.iter().map(|a| (a.app.as_str(), a.end.as_ref().unwrap().as_ref().map(|k| k.new).map_err(|e| e.why))).collect();
+    use app::Why::*;
+    assert_eq!(how, [("com.a.large", Err(TooLarge)), ("com.b.broken", Err(Failed)), ("com.c.small", Ok(true)), ("com.d.foreign", Err(Foreign)), ("com.e.full", Err(NoRoom)), ("com.f.hidden", Ok(true)), (INVADERS, Ok(true))].into(), "{text}");
+    assert_eq!((run.apps[0].app.as_str(), &run.system[..], &run.lost[..]), ("com.c.small", &["com.magicleap.helio".to_string()][..], &["com.nowhere.app".to_string()][..]));
+    assert!(text.starts_with("3 of 7 added apps are saved in:") && text.contains("Do not remove an app that is not saved") && !run.complete(), "{text}");
+    for line in ["Too large:\n  com.a.large is too large", "cannot be saved:\n  com.d.foreign: App 3 was not published", "nor among those of the system:\n  com.nowhere.app", "file alone may not be enough:\n  App 2 0.2.0: 51 MB"] {
+        assert!(text.contains(line), "{line} is missing in {text}");
+    }
+    assert_eq!(fs::read_dir(&to).unwrap().count(), 3);
+    assert!(b.eyes.titles.iter().any(|t| t == "App 1 of 7: Copying the app"), "{:?}", b.eyes.titles);
+
+    // Again: nothing is copied that is there and whole. A file that is not gets a new one beside it.
+    let hidden = to.join("App 5 0.2.0.mpk");
+    let mut data = fs::read(&hidden).unwrap();
+    data[200] ^= 1;
+    fs::write(&hidden, data).unwrap();
+    b.fake.set("data/app/com.c.small/manifest.xml", &String::from_utf8_lossy(b.fake.body("data/app/com.c.small/manifest.xml")).replace("0.2.0", "0.2.1"));
+    b.fake.pulls.clear();
+    let run = all(&mut b).unwrap();
+    let new: Vec<_> = run.apps.iter().filter_map(|a| Some((a.app.as_str(), a.end.as_ref()?.as_ref().ok()?.new))).collect();
+    assert_eq!(new.into_iter().collect::<BTreeMap<_, _>>(), [("com.c.small", true), ("com.f.hidden", true), (INVADERS, false)].into());
+    assert!(run.text(&to).contains("Saved before, and still the same:\n  App 6 0.2.0"));
+    assert!(to.join("App 2 0.2.1.mpk").exists() && to.join("App 5 0.2.0 (2).mpk").exists());
+    b.fake.files.insert("data/app/com.c.small/manifest.xml".into(), before["data/app/com.c.small/manifest.xml"].clone());
+
+    // Signed on another computer: the copy has a list of its own, and is still the same app.
+    let list = format!("data/app/{INVADERS}/digest.sha512.signed");
+    b.fake.set(&list, "another computer's");
+    let before_it = b.fake.packed;
+    let run = all(&mut b).unwrap();
+    assert!(run.apps.iter().any(|a| a.app == INVADERS && matches!(&a.end, Some(Ok(k)) if !k.new)) && run.text(&to).contains("still the same:"));
+    assert_eq!(b.fake.packed - before_it, 2, "only those that cannot be saved are tried again");
+    b.fake.files.insert(list.clone(), before[&list].clone());
+
+    // One more file than in the copy, and the headset cannot read it: that is not the same app. And
+    // what has to be said about a single copy is also in the list.
+    let more = format!("data/app/{INVADERS}/bin/more.js");
+    b.fake.files.insert(more.clone(), entry("-rw-r--r--", Some(b"1")));
+    b.fake.unread = Some(more.clone());
+    b.fake.stays = true;
+    let run = all(&mut b).unwrap();
+    assert!(run.apps.iter().any(|a| a.app == INVADERS && matches!(&a.end, Some(Ok(k)) if k.new)), "{}", run.text(&to));
+    assert!(run.left && run.text(&to).contains("still on the headset"));
+    (b.fake.unread, b.fake.stays) = (None, false);
+    b.fake.files.remove(&more);
+    b.fake.files.insert(format!("data/app/{INVADERS}/link"), Entry { body: None, ..entry("lrwxrwxrwx", None) });
+    for _ in 0..2 {
+        let run = all(&mut b).unwrap();
+        assert!(!run.left && run.text(&to).contains("try these first:\n  App 6 0.2.0: 1 links"), "{}", run.text(&to));
+    }
+    b.fake.files.remove(&format!("data/app/{INVADERS}/link"));
+    assert!(b.fake.files == before && b.fake.is_clean());
+}
+
+/// What ends the whole run, and what the list says then.
+#[test]
+fn saving_all_apps_can_end_early() {
+    crate::tests::own_home();
+    let made = crate::lumin::prepare(crate::lumin::first_app().unwrap()).unwrap().data;
+    let bench = |name: &str| {
+        let mut b = Bench::new(name);
+        for app in ["com.a.one", "com.b.two", "com.c.three"] {
+            b.fake.add_named(app, &made);
+        }
+        b
+    };
+    let all = |b: &mut Bench, to: &std::path::Path| {
+        let serial = b.fake.serial.clone();
+        apps::save_all(&mut Talk::new(&mut b.fake, &mut b.eyes, serial), to)
+    };
+    let mut b = bench("apps-stop");
+    let to = b.dir.join("Apps");
+    b.eyes.stop_at = Some(("App 2 of 3: Copying the app", 1));
+    let run = all(&mut b, &to).unwrap();
+    let text = run.text(&to);
+    assert!(run.ended.as_deref() == Some(STOPPED) && !run.complete(), "{text}");
+    assert!(text.starts_with("Stopped. 1 of 3 added apps") && text.contains("Not looked at any more:\n  com.b.two\n  com.c.three"), "{text}");
+    assert!(b.fake.is_clean() && fs::read_dir(&to).unwrap().count() == 1);
+
+    // Stopped while it compares: no new copy begins.
+    b.eyes.stopped = false;
+    b.eyes.stop_at = Some(("App 1 of 3: Comparing with the copy on this computer", 1));
+    let before = b.fake.packed;
+    let run = all(&mut b, &to).unwrap();
+    assert!(run.ended.as_deref() == Some(STOPPED) && run.apps.iter().all(|a| a.end.is_none()), "{}", run.text(&to));
+    assert_eq!(b.fake.packed, before);
+
+    // All are saved. What the headset lists and nobody finds does not change that.
+    b.eyes.stop_at = None;
+    b.eyes.stopped = false;
+    b.fake.listed = "com.a.one x\ncom.nowhere.app x\n".into();
+    let run = all(&mut b, &to).unwrap();
+    assert!(run.complete() && run.lost == ["com.nowhere.app"], "{}", run.text(&to));
+
+    // This computer cannot keep anything: the folder is a file.
+    let mut b = bench("apps-disk");
+    fs::create_dir_all(&b.dir).unwrap();
+    let to = b.dir.join("Apps");
+    fs::write(&to, "mine").unwrap();
+    let run = all(&mut b, &to).unwrap();
+    assert!(run.apps.iter().all(|a| a.end.is_none()) && run.text(&to).starts_with("Ended early: "), "{}", run.text(&to));
+    assert_eq!(fs::read_to_string(&to).unwrap(), "mine");
 }
 
 #[test]
@@ -1005,6 +1215,170 @@ fn cut_off_marker_clears_only_on_verified_matching_noop() {
     assert!(mark.exists(), "legacy empty marker must stay after calibration-only");
     assert!(b.restore(&saved1, ALL).unwrap().starts_with("Nothing to restore"));
     assert!(!mark.exists(), "legacy empty marker clears after verified full restore");
+}
+
+/// A restore changed only the owner of a file. To take that back, its contents are not needed, and
+/// what was written since stays.
+#[test]
+fn what_changed_only_rights_can_be_taken_back() {
+    let mut b = Bench::new("rights-back");
+    let (saved, _) = b.take(Extra::Nothing).unwrap();
+    b.fake.files.get_mut("data/app/state").unwrap().rights.1 = 7;
+    b.fake.set("data/misc/wifi.conf", "other");
+    b.restore(&saved, ALL).unwrap();
+    assert_eq!((b.fake.files["data/app/state"].rights.1, b.fake.body("data/misc/wifi.conf")), (1000, &b"net"[..]));
+    let old = b.saved().into_iter().find(|s| s.before).unwrap();
+    b.fake.set("data/app/state", "level 8");
+    let text = b.restore(&old, ALL).unwrap();
+    assert!(text.starts_with("1 file restored") && !text.contains("cut off"), "{text}");
+    assert_eq!((b.fake.files["data/app/state"].rights.1, b.fake.body("data/app/state")), (7, &b"level 8"[..]));
+    assert_eq!(b.fake.body("data/misc/wifi.conf"), b"other");
+
+    // One such file is gone: the others still go back. And the question tells what happens.
+    let mut c = Bench::new("rights-gone");
+    let (saved, _) = c.take(Extra::Nothing).unwrap();
+    for f in ["data/app/state", "data/app/list"] {
+        c.fake.files.get_mut(f).unwrap().rights.1 = 7;
+    }
+    let text = c.restore(&saved, ALL).unwrap();
+    assert!(text.starts_with("Ownership and permissions restored"), "{text}");
+    assert!(c.eyes.asked.last().unwrap().0.contains("file contents already match"));
+    let old = c.saved().into_iter().find(|s| s.before).unwrap();
+    c.fake.files.remove("data/app/state");
+    c.fake.set("data/app/list", "new");
+    c.restore(&old, ALL).unwrap();
+    let (short, long) = c.eyes.asked.last().unwrap();
+    assert!(short.contains("what is in the files now stays") && long.contains("1 left out: not on the headset any more"), "{short}\n{long}");
+    assert_eq!((c.fake.files["data/app/list"].rights.1, c.fake.body("data/app/list"), c.fake.files.contains_key("data/app/state")), (7, &b"new"[..], false));
+}
+
+/// The marker of a restore that was cut off stays until everything that it wanted is done, also if a
+/// smaller one comes between. But it never keeps anybody from another restore.
+#[test]
+fn a_cut_off_restore_is_not_forgotten_and_blocks_nothing() {
+    let mut b = Bench::new("cutoff-kept");
+    let (saved, _) = b.take(Extra::Nothing).unwrap();
+    let (other, _) = b.take(Extra::Nothing).unwrap();
+    let home = b.dir.join("home");
+    let mark = home.join(SERIAL).join(CUT_OFF);
+    let calibration = What { calibration: true, in_use: false };
+    let plain = What { calibration: false, in_use: false };
+    let spoil = |b: &mut Bench| {
+        b.fake.set("data/app/state", "level 1");
+        b.fake.set("persist/wearable_cal/left", "9");
+    };
+    let cut = |b: &mut Bench, from: &Saved, what| {
+        b.fake.fail = Some("commit");
+        assert!(b.restore(from, what).unwrap_err().contains("once more"));
+        b.fake.fail = None;
+    };
+    // One of everything, then one of the calibration, both cut off. The second one is finished.
+    spoil(&mut b);
+    cut(&mut b, &saved, ALL);
+    let first = fs::read_to_string(&mark).unwrap();
+    spoil(&mut b);
+    cut(&mut b, &saved, calibration);
+    b.fake.set("persist/wearable_cal/left", "9");
+    b.restore(&saved, calibration).unwrap();
+    assert_eq!(fs::read_to_string(&mark).unwrap(), first);
+    assert!(saved.delete(&home).unwrap_err().contains("cut off"));
+
+    // Files in use count only if the first one wanted them.
+    for (wanted, stays) in [(true, true), (false, false)] {
+        let _ = fs::remove_file(&mark);
+        spoil(&mut b);
+        cut(&mut b, &saved, What { calibration: false, in_use: wanted });
+        spoil(&mut b);
+        b.fake.open.insert("data/app/state".into());
+        let text = b.restore(&saved, plain).unwrap();
+        assert!(text.contains("1 file is in use") && text.contains("still not finished. Close all apps") == stays, "{text}");
+        assert_eq!((b.fake.body("data/app/state"), mark.exists()), (&b"level 1"[..], stays));
+        let text = b.restore(&saved, plain).unwrap();
+        assert!(text.starts_with("Nothing to restore") && text.contains("still not finished") == stays, "{text}");
+        assert_eq!(mark.exists(), stays);
+        b.fake.open.clear();
+    }
+
+    // Any whole backup finishes it. And what was kept before a restore can go back at any time.
+    cut(&mut b, &saved, ALL);
+    let old = b.saved().into_iter().find(|s| s.before).unwrap();
+    spoil(&mut b);
+    b.restore(&old, ALL).unwrap();
+    assert!(mark.exists());
+    // Before 0.8.3 it did not say which backup it was about.
+    files::replace(&mark, "").unwrap();
+    assert!(b.restore(&old, ALL).unwrap().starts_with("Nothing to restore"));
+    assert!(mark.exists(), "that holds only some of the files");
+    spoil(&mut b);
+    b.restore(&other, ALL).unwrap();
+    assert!(!mark.exists() && b.fake.is_clean());
+}
+
+/// Two restores cut off, one after the other: what either of them wanted stays open.
+#[test]
+fn a_second_restore_that_is_cut_off_counts_too() {
+    let mut b = Bench::new("cutoff-two");
+    let (saved, _) = b.take(Extra::Nothing).unwrap();
+    let (other, _) = b.take(Extra::Nothing).unwrap();
+    let mark = b.dir.join("home").join(SERIAL).join(CUT_OFF);
+    let plain = What { calibration: false, in_use: false };
+    let calibration = What { calibration: true, in_use: true };
+    let spoil = |b: &mut Bench| {
+        b.fake.set("data/app/state", "level 1");
+        b.fake.set("data/misc/wifi.conf", "other");
+        b.fake.set("persist/wearable_cal/left", "9");
+    };
+    let cut = |b: &mut Bench, from: &Saved, what| {
+        b.fake.fail = Some("commit");
+        assert!(b.restore(from, what).unwrap_err().contains("once more"));
+        b.fake.fail = None;
+    };
+    spoil(&mut b);
+    b.restore(&saved, ALL).unwrap();
+    let old = b.saved().into_iter().find(|s| s.before).unwrap();
+
+    // The calibration, then everything of another backup but a file in use: now the calibration
+    // alone is not enough.
+    spoil(&mut b);
+    cut(&mut b, &saved, calibration);
+    b.fake.open.insert("data/app/state".into());
+    cut(&mut b, &other, plain);
+    b.fake.open.clear();
+    b.restore(&saved, calibration).unwrap();
+    assert!(mark.exists(), "the data is still open");
+    b.restore(&saved, ALL).unwrap();
+    assert!(!mark.exists());
+
+    // The same with one that is taken back.
+    spoil(&mut b);
+    cut(&mut b, &saved, calibration);
+    b.fake.set("data/app/state", "level 7");
+    b.fake.set("data/misc/wifi.conf", "net");
+    cut(&mut b, &old, ALL);
+    b.restore(&saved, calibration).unwrap();
+    assert!(mark.exists(), "what was taken back is still open");
+    b.restore(&saved, ALL).unwrap();
+    assert!(!mark.exists());
+
+    // Everything with the files in use, then again without them, when none was. Later one is.
+    spoil(&mut b);
+    cut(&mut b, &saved, What { calibration: false, in_use: true });
+    cut(&mut b, &saved, plain);
+    spoil(&mut b);
+    b.fake.open.insert("data/app/state".into());
+    b.restore(&saved, plain).unwrap();
+    assert!(mark.exists(), "a file that the first one wanted is left out");
+    b.fake.open.clear();
+    b.restore(&saved, plain).unwrap();
+    assert!(!mark.exists());
+
+    // Only the calibration, of two backups: the calibration of either is enough.
+    for from in [&saved, &other] {
+        b.fake.set("persist/wearable_cal/left", "9");
+        cut(&mut b, from, calibration);
+    }
+    b.restore(&saved, calibration).unwrap();
+    assert!(!mark.exists() && b.fake.is_clean());
 }
 
 #[test]

@@ -24,7 +24,7 @@ body:
     id: version
     attributes:
       label: Phydre Unlock version
-      placeholder: "e.g. 0.8.4"
+      placeholder: "e.g. 0.8.5"
     validations:
       required: true
 

@@ -27,7 +27,7 @@ If `phydre` is not found, use the full path of the downloaded program. On Window
 `doctor`, `apps`, `battery`, `log`, `backups`, `report`, `check FILE.mpk`, `help`, `agents`, `licenses`, `version`
 
 **When the person has asked for that result:**
-`pair`, `finish`, `first-app`, `install FILE.mpk`, `start APP`, `stop APP`, `restart`, `backup`, `save-app APP`, `check-system`, `new FOLDER`, `run FOLDER`, `sign`, `pack`, `roots`, and `root "COMMAND"` for commands that only read
+`pair`, `finish`, `first-app`, `install FILE.mpk`, `start APP`, `stop APP`, `restart`, `backup`, `save-app APP`, `save-apps`, `check-system`, `new FOLDER`, `run FOLDER`, `sign`, `pack`, `roots`, and `root "COMMAND"` for commands that only read
 
 **Only after you have said exactly what will happen and the person has said yes to that:**
 - `uninstall APP`: what the app has saved is lost with it, and many apps can no longer be downloaded anywhere. Offer `save-app APP` first
@@ -60,7 +60,8 @@ It must be worn or otherwise awake, at its home menu, and the only headset on th
 | `phydre start APP` | Looks for a few seconds whether the app stays. "It was not running": the headset refused it, it crashed, or it was done. Ask the person to look before you suggest anything |
 | `phydre apps` | Package names, which `start`, `stop` and `uninstall` take |
 | `phydre save-app APP` | Needs the root shell. Saves the app as an `.mpk` file, without what was saved in it. Works for script apps and apps from Magic Leap's store. For another developer's native app it says no: the person has to keep the original file |
-| `phydre log` | Long. Send it to a file and search there |
+| `phydre save-apps` | The same for every added app, the small ones first. Needs the root shell, and minutes for each GB, so run it in the background. At the end a list says what is saved and what is not, and why. Exit code 1: at least one app has no copy. After a stop run it again: it does not copy again what is saved. Apps that came with the headset have nothing to save |
+| `phydre log` | Long. `phydre log --save` puts it into a new file in this folder, with the date and time in its name. Search there |
 | `phydre root "id"` | See below |
 | `phydre check-system` | Reads the whole system in a few minutes and changes nothing. Says whether anything besides the unlock changed it. Worth it before the person runs `undo`: if it names something else, they must not use `undo --as-shipped` |
 | Before `undo` | Tell the person that the headset then deletes the script apps that Phydre signed, such as Desk Timer, and everything saved in them, at its next start. `phydre backup` first. A plain `undo` keeps changed system blocks allowed. `--as-shipped` forbids them again: only after a clean `check-system`, or the headset can restart endlessly |
@@ -82,7 +83,7 @@ It must be worn or otherwise awake, at its home menu, and the only headset on th
 ```
 phydre new "My App"        # a small working script app as a start: change bin/main.js
 phydre run "My App"        # pack, sign, install and start it; again after each change
-phydre log > log.txt       # its print() lines and errors
+phydre log --save          # its print() lines and errors, in a new file
 ```
 
 Script apps are JavaScript for MagicScript on V8 7.7: no `?.` and no `??`. Sizes are in metres. Give every text its own size, and keep it inside the prism, or it is cut off. `phydre pack FOLDER NEW.mpk` makes a file to pass on, `phydre sign FILE.mpk NEW.mpk` signs one, `phydre roots kernel.img` helps `check` with native apps.

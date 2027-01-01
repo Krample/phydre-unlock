@@ -32,7 +32,7 @@ fn left_by(f: f32, elapsed: Option<f32>) -> u32 {
 }
 
 pub const RISK: &str = "Setup modifies system software and could permanently stop the headset from turning on, and Magic Leap no longer repairs them. \
-These patches have worked on six headsets (one using Phydre). Only continue on a headset you own.";
+These patches have worked on eight headsets, three of them unlocked with Phydre. Only continue on a headset you own.";
 
 pub const UNLOCKED: &str = "The headset is unlocked and restarting automatically. This takes 1 to 2 minutes. \
 If the display is still dark after 2 minutes, press Power once briefly, then put the headset on and wait for the home menu.";
@@ -136,7 +136,7 @@ pub fn step(s: &Step) -> Option<String> {
             let n = progress(*p, *c);
             format!("{}: {}", n.title, n.text)
         }
-        Step::Missed(n) => missed(*n),
+        Step::Missed(n, _) => missed(*n),
         Step::Note(t) => t.clone(),
     })
 }

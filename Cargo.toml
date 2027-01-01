@@ -1,6 +1,6 @@
 [package]
 name = "phydre-unlock"
-version = "0.8.4"
+version = "0.8.5"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
@@ -14,11 +14,13 @@ path = "src/main.rs"
 # Without it: only the commands. On Windows that is a program of its own, because a console
 # does not wait for a program with a window.
 default = ["window"]
-window = ["dep:eframe", "dep:rfd"]
+window = ["dep:eframe", "dep:rfd", "dep:arboard", "dep:raw-window-handle", "dep:smithay-clipboard"]
 
 [dependencies]
-eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"], optional = true }
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "wayland", "x11"], optional = true }
 rfd = { version = "0.18", optional = true }
+# The clipboard, with an answer whether the text arrived. eframe brings the same ones along.
+arboard = { version = "3.7", default-features = false, optional = true }
 ml1-mpk = { path = "mpk" }
 rand = "0.8"
 rsa = { version = "0.9", features = ["pem"] }
@@ -28,6 +30,10 @@ sha2 = "0.10"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1", features = ["fs"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+raw-window-handle = { version = "0.6", optional = true }
+smithay-clipboard = { version = "0.7.2", default-features = false, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Devices_DeviceAndDriverInstallation", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_Security", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

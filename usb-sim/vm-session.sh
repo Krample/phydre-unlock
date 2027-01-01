@@ -121,7 +121,7 @@ G
 
     session misses "$both MISSES=1" <<'G'
 want 0 '^RESULT changed' phydre-sim-harness unlock
-also '^Missed\(1\)'
+also '^Missed\(1, "mark [0-9]+ of 10: '
 G
     after_misses() { chip 'an ordinary MISS' && chip '^END: 13 blocks differ'; }
 

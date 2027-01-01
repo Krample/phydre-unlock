@@ -35,7 +35,7 @@ pub enum Step {
     /// `true`: this session changes something.
     Session(Progress, bool),
     /// The way in did not open; how often so far. Nothing happened to the headset.
-    Missed(usize),
+    Missed(usize, String),
     /// Something worth telling.
     Note(String),
 }
@@ -323,7 +323,7 @@ impl<'a> Engine<'a> {
             self.dark = false;
             return self.ui.step(Step::Note(format!("{why}. {}", crate::words::LUMIN_STAYS)));
         }
-        self.ui.step(Step::Missed(*miss));
+        self.ui.step(Step::Missed(*miss, why.into()));
     }
 
     /// One session, sent again as long as the way in does not open.

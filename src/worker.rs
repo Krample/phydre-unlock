@@ -38,7 +38,9 @@ pub enum Task {
     Uninstall { app: String, serial: String },
     /// The installed app as a file, into this folder.
     SaveApp { app: String, serial: String, to: PathBuf },
-    Root(String),
+    /// Every added app, and a list of what has no copy.
+    SaveApps { serial: String, to: PathBuf },
+    Root { command: String, serial: String },
     /// Into a new folder below this one.
     Backup { serial: String, to: PathBuf, extra: Extra },
     Restore { from: Box<Saved>, what: What, keep: PathBuf },
@@ -127,8 +129,7 @@ impl Shown {
 
     pub fn log_lines(&self) -> Vec<String> {
         self.log.iter().map(|e| {
-            let date = backup::date(e.at);
-            format!("[{}:{:02} UTC] {}", date.trim_end_matches(" UTC"), e.at % 60, e.text.trim())
+            format!("[{}] {}", backup::moment(e.at), e.text.trim())
         }).collect()
     }
 }
@@ -149,7 +150,8 @@ impl Task {
             Self::Stop { .. } => "App stop",
             Self::Uninstall { .. } => "App removal",
             Self::SaveApp { .. } => "App copy",
-            Self::Root(_) => "Developer command",
+            Self::SaveApps { .. } => "Copies of all apps",
+            Self::Root { .. } => "Developer command",
             Self::Backup { extra: Extra::All, .. } => "Data, calibration and partition backup",
             Self::Backup { extra: Extra::Startup, .. } => "Data, calibration and kernel backup",
             Self::Backup { .. } => "Data and calibration backup",
@@ -340,11 +342,15 @@ impl Ui for Face {
     }
     fn step(&mut self, step: Step) {
         self.change(|s| {
+            // The reason is for whoever helps. The page only says what to do now.
+            if let Step::Missed(n, why) = &step {
+                s.record(format!("Attempt {n} missed: {why}"));
+            }
             if let Some(text) = words::step(&step).filter(|t| s.log.last().is_none_or(|entry| entry.text != *t)) {
                 s.record(text);
             }
             match step {
-                Step::Missed(n) => s.missed = n,
+                Step::Missed(n, _) => s.missed = n,
                 Step::Session(crate::usb::Progress::Running(_), _) => s.missed = 0,
                 _ => {}
             }
@@ -384,7 +390,7 @@ impl Work {
                         s.unfinished = open;
                         let result = match &r {
                             Ok(_) => "finished".to_owned(),
-                            Err(_) if matches!(t, Task::Root(_)) => "failed".to_owned(),
+                            Err(_) if matches!(t, Task::Root { .. }) => "failed".to_owned(),
                             Err(e) => format!("stopped: {e}"),
                         };
                         let elapsed = s.started.take().map_or(0.0, |start| start.elapsed().as_secs_f32());
@@ -692,7 +698,16 @@ impl Work {
                 Ok(format!("{app} removed.{suffix}"))
             }
             Task::SaveApp { app, serial, to } => self.with_root(serial, |t, _| backup::app::save(t, app, to)).map(|(_, text)| text),
-            Task::Root(c) => self.lumin.root(c, 90),
+            Task::SaveApps { serial, to } => {
+                let run = self.with_root(serial, |t, _| backup::apps::save_all(t, to))?;
+                let text = run.text(to);
+                // Green only if nothing is missing: people remove an app once they have saved it.
+                if run.complete() { Ok(text) } else { Err(text) }
+            }
+            Task::Root { command, serial } => {
+                self.check_serial(serial)?;
+                self.lumin.root(command, 90)
+            }
             Task::Backup { serial, to, extra } => {
                 let (saved, text) = self.with_root(serial, |t, a| backup::take::take(t, to, a, *extra))?;
                 self.face.change(|s| s.last_backup = Some(saved.dir));

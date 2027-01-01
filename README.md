@@ -1,6 +1,6 @@
 # Phydre Unlock
 
-![Version](https://img.shields.io/badge/version-0.8.4-blue)
+![Version](https://img.shields.io/badge/version-0.8.5-blue)
 ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 ![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20x86__64-lightgrey)
 ![Target](https://img.shields.io/badge/Lumin%20OS-0.98.35-orange)
@@ -16,8 +16,8 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 > [!CAUTION]
 > **Read before using.** Phydre Unlock modifies the headset's system partition through its Tegra X2 recovery mode, and Magic Leap no longer repairs these headsets.
 > - The underlying patches have run on **8 real headsets**: 6 that we have records of and 2 from a user's report. (Of the 6: app patches on 6, OOBE setup bypass on 2 factory-new units, root shell on 2).
-> - **Phydre Unlock itself has unlocked 3 real headsets so far.** Two belong to a user, who did it with `0.8.2` on Windows 10 and sent a report. The third is ours, six times: four times from Linux, first when it was factory-new and then after an undo, and twice from one Windows 11 computer, each time after an undo.
-> - **`0.8.2` was the first public version.** `0.8.4` does to a 0.98.35 headset what `0.8.0` did, which was never published and ran on that one headset from Linux and from Windows 11: undo, a new unlock with root, installing an app, and a backup. `0.8.1`, also never published, never changed the system: from Windows it read that headset twice and installed a script app over its older version. `0.8.3` and the states between it and `0.8.4` have only read headsets, and changed none. `undo --as-shipped` ran only on the computer.
+> - **Phydre Unlock itself has unlocked 3 real headsets so far.** Two belong to a user, who did it with `0.8.2` on Windows 10 and sent a report. The third is ours, seven times: four times from Linux, first when it was factory-new and then after an undo, and three times from one Windows 11 computer, each time after an undo.
+> - **`0.8.2` was the first public version.** `0.8.5` changes nothing in the unlock or the undo; on a real headset it has so far only saved apps, from Linux. `0.8.4` has undone and unlocked our headset once, from Windows 11; from Linux it has only read it and installed an app. It does to a 0.98.35 headset what `0.8.0` did, which was never published and ran on the same headset from Linux and from Windows 11: undo, a new unlock with root, installing an app, and a backup. `0.8.1`, also never published, never changed the system: from Windows it read that headset twice and installed a script app over its older version. `0.8.3` has only read headsets, and changed none. `undo --as-shipped` ran only on the computer.
 > - **After an undo the headset deletes the script apps that Phydre signed, and their data.** Make a backup first.
 > - **Windows is less tested than Linux.** It ran on one Windows 11 computer of ours and one Windows 10 computer of a user, where setup and auto-pair mode worked. A restore has never run from Windows on a real headset. Windows hung and crashed once while restarting after an unlock with an earlier version. The headset was fine. The crash file names the headset's own USB entry, held by Windows' USB driver WinUSB; why it was held is not known. Save your open work before you begin.
 > - See [docs/STATUS.md](docs/STATUS.md) for the exact testing record and [docs/SAFETY.md](docs/SAFETY.md) before starting. Use only on a headset you own and can afford to lose.
@@ -27,7 +27,7 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 ## Support & Progress
 
 > [!NOTE]
-> **Compatibility & Verification Matrix (`v0.8.4`)** · Detailed hardware log in [docs/STATUS.md](docs/STATUS.md). "Proven" means that it worked on a real headset, with this version or an earlier one.
+> **Compatibility & Verification Matrix (`v0.8.5`)** · Detailed hardware log in [docs/STATUS.md](docs/STATUS.md). "Proven" means that it worked on a real headset, with this version or an earlier one.
 >
 > #### Lumin OS Firmware Support
 > | Lumin OS Version | Unlock & Apps | Root & Backup | Status |
@@ -56,14 +56,14 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 > | Feature | Status | Details |
 > | :--- | :---: | :--- |
 > | **Offline setup & OOBE bypass** | ✅ Proven (Linux) / 🧪 Simulated (Win 11) | Bypasses the dead Wi-Fi / Magic Leap ID setup wall. |
-> | **Unlock with root** | ✅ Proven (Linux & Win 11) / 🟡 Partial (Win 10) | One real headset of ours, six times: four from Linux, two from one Windows 11 computer. Two headsets of a user, once each, from Windows 10. |
+> | **Unlock with root** | ✅ Proven (Linux & Win 11) / 🟡 Partial (Win 10) | One real headset of ours, seven times: four from Linux, three from one Windows 11 computer. Two headsets of a user, once each, from Windows 10. |
 > | **App sideloading (`.mpk`)** | ✅ Proven (Linux) / 🟡 Partial (Win 11) | Checks packages, auto-signs script apps, preserves native app signatures. From Windows two script apps were installed on a real headset, one of them only over itself; no native or store app was tried there. |
 > | **Root shell** | ✅ Proven (Linux & Win 11) | Optional; enables backups, restores, and developer commands. |
 > | **Backup (data, calibration)** | ✅ Proven (Linux & Win 11) | Backs up `/data` and the `/persist` calibration. |
 > | **Backup (kernel/startup files, all partitions)** | ✅ Proven (Linux) / ⬜ Untested (Win 11) | Only for safekeeping: Phydre cannot write partitions back. |
 > | **Save an app as a file** | ✅ Proven (Linux) / 🟡 Partial (Win 11) | New in `0.7.2`. From Windows one script app was saved; the saved file was checked, not installed. From Linux, two script apps and one store app were saved from a real headset, installed again from the saved files, and opened. Other developers' native apps are refused: keep their original file. |
 > | **Restore** | 🟡 Partial | Single-file restore verified on Linux; multi-file and full restores tested in VM only. |
-> | **Undo unlock** | ✅ Proven (Linux) / 🟡 Once (Win 11) | Five undos on one real headset, the last one from Windows. The headset then started normally on Magic Leap's own system each time. At that start it deleted the script apps that Phydre had signed; a store app and another developer's app stayed. Since `0.7.2` changed blocks stay allowed by default; the last three undos ran that way. |
+> | **Undo unlock** | ✅ Proven (Linux) / 🟡 Twice (Win 11) | Six undos on one real headset, two of them from Windows. The headset then started normally on Magic Leap's own system each time. At that start it deleted the script apps that Phydre had signed; a store app and another developer's app stayed. Since `0.7.2` changed blocks stay allowed by default; the last four undos ran that way. |
 > | **System check (`check-system`)** | ✅ Proven (Linux & Win 11) | Reads the whole system partition and tells whether another tool changed it. Run before and after an undo on one real headset. |
 > | **Recovery mode without buttons** | 🟡 Partial (Linux & Win 11) | For a running headset that already trusts the computer. Recovery mode came 6 of 6 times on a real headset, four from Linux and two from Windows, but the way in after it worked only twice, once from Linux and once from Windows, both for a check that only reads. After the other four the buttons finished it. |
 
@@ -85,7 +85,7 @@ Without Magic Leap's servers, a new or reset headset gets stuck forever at the W
 
 Grab the latest release from the **Releases** page (no installer needed), and verify the SHA-256 checksum against `SHA256SUMS`:
 
-> **Linux is the better tested choice.** Windows works too, with the limits named above: one Windows 11 computer with two unlocks, one undo, and one crash of Windows that is only partly explained, and one Windows 10 computer of a user with two unlocks.
+> **Linux is the better tested choice.** Windows works too, with the limits named above: one Windows 11 computer with three unlocks, two undos, and one crash of Windows that is only partly explained, and one Windows 10 computer of a user with two unlocks.
 
 - **Linux (GUI & CLI):** Extract `phydre-unlock-<version>-linux-x86_64.tar.gz` and run `./phydre`. To add it to your `PATH`:
   ```bash
@@ -123,6 +123,7 @@ Open **Manage apps** and click **Install an app file…** or drag and drop `.mpk
 - Leaves native apps untouched with their original developer signatures.
 - Says so when an app did not really install or start: nobody answered the headset's question, or the app ended at once.
 - **Save a copy** (needs root access) stores an installed app as an `.mpk` file in `Magic Leap One backups/Apps`, so that you can install it again. It works for script apps and for apps from Magic Leap's store. A native app from another developer cannot be saved this way: keep its original file. The copies are for yourself; the apps belong to their makers.
+- **Save all apps** does that for every added app, one after the other, and then lists what is saved, what is too large, and what cannot be saved. Press it again after a stop: apps that are saved already are not copied again. Apps that came with the headset are a part of its system and need no copy. One of them only announces **Dr. Grordbort's Invaders**; the game itself was a download from the store.
 - **Remove…** asks for a tick first, because many apps can no longer be downloaded anywhere.
 - Includes a small test app (**Desk Timer**) to verify installation works.
 - The headset may ask you to trust the app's developer the first time; put it on to answer.
@@ -137,7 +138,10 @@ Factory calibration for each headset's lenses, cameras, and sensors is unique an
 | :--- | :--- |
 | **Back up** | Copies `/data` and `/persist` calibration to `~/Magic Leap One backups` (or a folder/drive you pick), organized by serial number and date (~5 min/GB). Under **Advanced backup options**, you can also archive the kernel and startup files (~500 MB, ~10 min) or all partitions (~18 GB, ~1 hr) for safekeeping. |
 | **Saved backups** | Browse all backups across your headsets (works offline with no headset connected), inspect size and contents, open folders, or permanently delete old backups from your PC. |
-| **Restore** | Compares a backup against the connected headset, shows every file difference, backs up replaced files on your PC first, and restores safely (~6 min for small changes). Restart the headset immediately afterward. |
+| **Restore** | Compares a backup against the connected headset, shows every file difference, backs up replaced files on your PC first, and checks every new file before and after it takes the old one's place (~6 min for small changes). Restart the headset immediately afterward. |
+
+> [!WARNING]
+> **Restore a whole backup only in an emergency.** On a real headset we have only ever restored a single file; more than that was only tried in a virtual machine. A database that is put back beside a newer `-wal` file of the same name on the headset could be damaged. If you only need the calibration, choose **Factory calibration only**. Read the list of differences before you agree.
 
 A restore only works on a headset that still starts; it cannot revive one that does not. Phydre tries to keep the headset awake during a backup; that works in a virtual machine and is not certain on a real headset. If it disconnects, put it on for a moment and the backup goes on by itself; if that happens again, switch sleep off under **Settings > Device > Sleep** in the headset.
 
@@ -176,8 +180,9 @@ phydre unlock --root       # unlock the headset with root access
 phydre root "id"           # run a single command as root
 phydre new "My App"        # create a starter MagicScript app
 phydre run "My App"        # pack, sign, install, and launch it
-phydre log                 # read headset logs
+phydre log                 # read headset logs (--save: into a new file with the date and time)
 phydre save-app APP        # keep an installed app as an .mpk file (needs root)
+phydre save-apps           # keep all of them, and list those that cannot be saved
 phydre backup              # back up data and calibration (--startup / --images for partitions)
 phydre restore BACKUP      # compare, confirm, and restore files
 phydre check-system        # has anything besides Phydre changed the system? (reads only)

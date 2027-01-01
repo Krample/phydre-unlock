@@ -15,7 +15,9 @@ use crate::{
 use eframe::egui::{self, vec2, Align, Frame, Layout, Margin, RichText, ScrollArea, TextEdit, Ui};
 use std::{collections::VecDeque, path::PathBuf, sync::{Arc, Mutex}};
 
+mod clip;
 mod slate;
+use clip::Clip;
 use slate::{callout, card, caution_button, chip, choice, danger_button, drop_zone, inline_note, keys, main_button, short_path, tabs, Badge, Glyph, ACCENT, BAD, BAD_TEXT, GOOD, WAIT, WAIT_TEXT};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -51,6 +53,14 @@ pub struct Window {
     copy: bool,
     root_consent: bool,
     log_notice: String,
+    clip: Clip,
+    /// Which button of the developer tools copied something, and how that went.
+    tools_notice: (&'static str, String),
+    /// A web address that no browser opened, from the thread that tried. Then what the footer says.
+    unopened: Arc<Mutex<Option<String>>>,
+    web_notice: String,
+    /// The list of saved apps that was copied, and whether that worked.
+    apps_notice: (String, String),
     /// Optional user-started 15-second hold timer on button-hold screens.
     /// When the 15 seconds begin. A few seconds ahead of the click, see [`LEAD`].
     hold_timer: Option<f64>,
@@ -176,13 +186,13 @@ fn for_agents() -> String {
 }
 
 impl Window {
-    pub fn new(ctx: &egui::Context, headset: Box<dyn Headset + Send>, lumin: Box<dyn Lumin>, table: Table, home: PathBuf) -> Window {
+    fn new(ctx: &egui::Context, headset: Box<dyn Headset + Send>, lumin: Box<dyn Lumin>, table: Table, home: PathBuf, clip: Clip) -> Window {
         slate::install(ctx);
         let c = ctx.clone();
         let repaint: Arc<dyn Fn() + Send + Sync> = Arc::new(move || c.request_repaint());
         let latest_release = release::check_in_background(repaint.clone());
         let worker = Worker::new(headset, lumin, table, home.clone(), repaint);
-        Window { worker, home, page: Page::Start, backup_tab: BackupTab::BackUp, accepted: false, copy: true, root_consent: false, log_notice: String::new(), hold_timer: None, show_console: false, allow_untested: false, close_blocked: false, stopping: false, nav_state: (Page::Start as u8, false, false), nav_changed_at: -10.0, drop_notice: String::new(), install_queue: VecDeque::new(), install_total: 0, current_install: None, pending_replace: None, apps_serial: None, ready_serial: None, root: false, dark: None, help_serial: None, strict: false, elsewhere: None, told: 0, tools: false, command: String::new(), output: None, remove: None, remove_opened: false, delete: None, note: String::new(), fresh: false, folder: backup::root(), there: false, room: None, backup_serial: None, saved: vec![], chosen: None, extra: Extra::Nothing, what: What { calibration: false, in_use: false }, library: vec![], deleting: false, restart_saw_away: false, latest_release }
+        Window { worker, home, page: Page::Start, apps_notice: Default::default(), backup_tab: BackupTab::BackUp, accepted: false, copy: true, root_consent: false, log_notice: String::new(), clip, tools_notice: Default::default(), unopened: Default::default(), web_notice: String::new(), hold_timer: None, show_console: false, allow_untested: false, close_blocked: false, stopping: false, nav_state: (Page::Start as u8, false, false), nav_changed_at: -10.0, drop_notice: String::new(), install_queue: VecDeque::new(), install_total: 0, current_install: None, pending_replace: None, apps_serial: None, ready_serial: None, root: false, dark: None, help_serial: None, strict: false, elsewhere: None, told: 0, tools: false, command: String::new(), output: None, remove: None, remove_opened: false, delete: None, note: String::new(), fresh: false, folder: backup::root(), there: false, room: None, backup_serial: None, saved: vec![], chosen: None, extra: Extra::Nothing, what: What { calibration: false, in_use: false }, library: vec![], deleting: false, restart_saw_away: false, latest_release }
     }
 
     fn go(&mut self, p: Page) {
@@ -228,7 +238,7 @@ impl Window {
     }
 
     fn save_report(&mut self, s: &Shown) {
-        if let Some(p) = rfd::FileDialog::new().set_file_name("phydre-report.txt").save_file() {
+        if let Some(p) = rfd::FileDialog::new().set_file_name(files::dated("report")).save_file() {
             self.note = match std::fs::write(&p, files::report(&self.home, &s.log_lines())) {
                 Ok(()) => format!("Saved without serial numbers: {}", p.display()),
                 Err(e) => format!("Could not save report: {e}"),
@@ -718,7 +728,7 @@ impl Window {
                 (title, text, done) = (n.title, n.text, n.done);
                 running = true;
             }
-            Some(Step::Missed(n)) => (title, text) = (format!("Attempt {n} missed"), words::missed(*n)),
+            Some(Step::Missed(n, _)) => (title, text) = (format!("Attempt {n} missed"), words::missed(*n)),
             Some(Step::Note(t)) => (title, text) = ("Checking the headset".into(), t.clone()),
             None => {}
         }
@@ -845,8 +855,9 @@ impl Window {
         }
         if self.show_console {
             let lines = s.log_lines();
-            let home = self.home.clone();
-            slate::terminal(ui, &lines, &mut self.log_notice, || files::session_log(&home, &lines));
+            if slate::terminal(ui, &lines, &self.log_notice) {
+                self.log_notice = self.clip.copy(&files::session_log(&self.home, &lines));
+            }
         }
     }
 
@@ -1230,17 +1241,38 @@ impl Window {
         if s.shaky {
             inline_note(ui, Badge::Warning, "Unsteady connection:", words::SHAKY);
         }
-        if let Some((_, r)) = s.done.as_ref().filter(|(t, _)| !matches!(t, Task::Root(_))) {
-            outcome(ui, r);
+        if let Some((_, r)) = s.done.as_ref().filter(|(t, _)| !matches!(t, Task::Root { .. })) {
+            match (&s.done, r) {
+                // With its list. Before there is one, a failure is like any other.
+                (Some((Task::SaveApps { .. }, _)), Err(t)) if t.contains('\n') => callout(ui, Badge::Warning, "Not every app is saved", |ui| {
+                    ui.add(egui::Label::new(t).selectable(true));
+                }),
+                _ => outcome(ui, r),
+            }
         }
         if let Some((Task::SaveApp { to, .. }, Ok(_))) = &s.done {
             if button(ui, "Open folder") {
                 open_folder(to);
             }
         }
+        if let Some((Task::SaveApps { to, .. }, Ok(t) | Err(t))) = &s.done {
+            ui.horizontal(|ui| {
+                if button(ui, "Open folder") {
+                    open_folder(to);
+                }
+                if button(ui, "Copy list") {
+                    self.apps_notice = (t.clone(), self.clip.copy(t));
+                }
+                // Not beside the next list.
+                if self.apps_notice.0 == *t {
+                    slate::said(ui, &self.apps_notice.1);
+                }
+            });
+        }
         if let Some(t) = &s.busy {
             ui.horizontal(|ui| {
-                match s.sending {
+                let copied = s.now.as_ref().and_then(|n| n.done).filter(|_| matches!(t, Task::SaveApp { .. } | Task::SaveApps { .. }));
+                match s.sending.or(copied) {
                     Some(f) if f < 1.0 => {
                         ui.allocate_ui(vec2(200.0, 24.0), |ui| slate::meter(ui, Some(f)));
                     }
@@ -1252,8 +1284,8 @@ impl Window {
                         format!("Installing ({idx} of {}). Wear the headset: it may ask you to trust the app's developer.", self.install_total)
                     }
                     Task::Install { .. } | Task::FirstApp(_) => "Installing. Wear the headset: it may ask you to trust the app's developer.".into(),
-                    Task::Root(_) => "The developer tools are running a command.".into(),
-                    Task::SaveApp { .. } => s.now.as_ref().map_or("Saving a copy.".into(), |n| format!("{}. {}", n.title, n.text)),
+                    Task::Root { .. } => "The developer tools are running a command.".into(),
+                    Task::SaveApp { .. } | Task::SaveApps { .. } => s.now.as_ref().map_or("Saving a copy.".into(), |n| format!("{}. {}", n.title, n.text)),
                     _ => "Connecting.".into(),
                 };
                 ui.label(text);
@@ -1312,6 +1344,8 @@ impl Window {
         if !self.drop_notice.is_empty() {
             inline_note(ui, Badge::Warning, "Notice:", &self.drop_notice);
         }
+        // Known only once the headset has answered; the job itself looks too.
+        let root = s.about.as_ref().is_some_and(|a| a.root != Some(false));
         ui.horizontal_wrapped(|ui| {
             let there = s.apps.iter().any(|a| a == lumin::FIRST);
             if ui.add_enabled(free && self.pending_replace.is_none(), egui::Button::new(if there { "Update Desk Timer" } else { "Install Desk Timer (test app)" }).min_size(vec2(96.0, 32.0)).corner_radius(6)).clicked() {
@@ -1325,10 +1359,18 @@ impl Window {
                 self.remove = None;
                 self.worker.start(Task::Apps);
             }
+            let b = ui.add_enabled(free && root && !s.apps.is_empty() && self.pending_replace.is_none(), egui::Button::new("Save all apps").min_size(vec2(96.0, 32.0)).corner_radius(6));
+            let b = b.on_hover_text("Saves every added app as an .mpk file on this computer, one after the other, and lists those that cannot be saved. Apps that are saved already are not copied again.");
+            if b.on_disabled_hover_text(NEEDS_ROOT).clicked() {
+                if let Some(serial) = self.apps_serial.clone() {
+                    self.remove = None;
+                    self.worker.start(Task::SaveApps { serial, to: backup::app::place(&self.folder) });
+                }
+            }
         });
         // Each app has a "Stop" of its own, so these say what they stop. Down here nothing moves when they go.
         let what = match &s.busy {
-            Some(Task::SaveApp { .. }) => Some("Stop copying"),
+            Some(Task::SaveApp { .. } | Task::SaveApps { .. }) => Some("Stop copying"),
             Some(Task::Apps | Task::Finish(_)) => Some("Stop connecting"),
             _ => None,
         };
@@ -1349,8 +1391,6 @@ impl Window {
             ui.add_space(6.0);
             ui.weak("No apps listed yet. Click Refresh or drop an .mpk file above.");
         }
-        // Known only once the headset has answered; the job itself looks too.
-        let root = s.about.as_ref().is_some_and(|a| a.root != Some(false));
         for a in &s.apps {
             let needed = a == crate::mldb::ROOT_APP;
             let armed = self.remove.as_ref().is_some_and(|(name, _)| name == a);
@@ -1364,7 +1404,7 @@ impl Window {
                         (self.remove, self.remove_opened) = (Some((a.clone(), false)), true);
                     }
                     let b = ui.add_enabled(!needed && root, egui::Button::new("Save a copy"));
-                    let why = if needed { "This app came with the headset" } else { "Needs root access: choose \"Unlock + backup & root\" in the setup" };
+                    let why = if needed { "This app came with the headset" } else { NEEDS_ROOT };
                     if b.on_hover_text("Saves this app as an .mpk file on this computer, so that you can install it again").on_disabled_hover_text(why).clicked() {
                         self.remove = None;
                         self.worker.start(copy.clone());
@@ -1456,9 +1496,10 @@ impl Window {
     /// A window of its own, so that nobody meets a root shell on the way to their apps.
     fn developer(&mut self, ui: &Ui, s: &Shown) {
         // Kept here: the next work in the main window clears its result.
-        if let Some((Task::Root(c), r)) = &s.done {
+        if let Some((Task::Root { command: c, .. }, r)) = &s.done {
             if self.output.as_ref().is_none_or(|o| (&o.0, &o.1) != (c, r)) {
                 self.output = Some((c.clone(), r.clone()));
+                self.tools_notice = Default::default();
             }
         }
         if !self.tools {
@@ -1485,14 +1526,14 @@ impl Window {
         ui.weak(here.map_or("No headset connected.".into(), About::line));
         card(ui, slate::LINE, |ui| {
             ui.label(slate::bold("Root shell", 16.0));
-            if here.is_some_and(|a| a.root == Some(true)) {
+            if let Some(here) = here.filter(|a| a.root == Some(true)) {
                 ui.horizontal(|ui| {
                     let wide = (ui.available_width() - 80.0).max(120.0);
                     let field = ui.add(TextEdit::singleline(&mut self.command).hint_text("one command, for example: id").desired_width(wide).font(egui::TextStyle::Monospace));
                     let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     let ready = free && !self.command.trim().is_empty();
                     if (ui.add_enabled(ready, egui::Button::new("Run")).clicked() || enter) && ready {
-                        self.worker.start(Task::Root(self.command.clone()));
+                        self.worker.start(Task::Root { command: self.command.clone(), serial: here.serial.clone() });
                     }
                 });
             } else {
@@ -1508,7 +1549,7 @@ impl Window {
                 ui.horizontal(|ui| {
                     ui.spinner();
                     ui.label(match t {
-                        Task::Root(_) => "Running. The headset polls for commands every 10 seconds.",
+                        Task::Root { .. } => "Running. The headset polls for commands every 10 seconds.",
                         Task::Finish(_) => "Connecting. Check inside the headset.",
                         _ => "The main window is busy with the headset.",
                     });
@@ -1520,7 +1561,10 @@ impl Window {
                 ui.horizontal(|ui| {
                     ui.add(egui::Label::new(RichText::new(format!("# {command}")).monospace().strong()).truncate());
                     if ui.button("Copy output").clicked() {
-                        ui.ctx().copy_text(text.clone());
+                        self.tools_notice = ("output", self.clip.copy(text));
+                    }
+                    if self.tools_notice.0 == "output" {
+                        slate::said(ui, &self.tools_notice.1);
                     }
                 });
                 ScrollArea::both().id_salt("answer").max_height(190.0).auto_shrink([false, true]).show(ui, |ui| {
@@ -1535,9 +1579,14 @@ impl Window {
             ui.label("Any agent that can run commands on this computer can work with the headset (Claude Code, Codex, Gemini CLI, OpenCode, or a local model). Paste this prompt and add your request:");
             let text = for_agents();
             ui.add(egui::Label::new(RichText::new(&text).monospace().size(13.0)).selectable(true).wrap());
-            if ui.button("Copy text").clicked() {
-                ui.ctx().copy_text(text);
-            }
+            ui.horizontal(|ui| {
+                if ui.button("Copy text").clicked() {
+                    self.tools_notice = ("prompt", self.clip.copy(&text));
+                }
+                if self.tools_notice.0 == "prompt" {
+                    slate::said(ui, &self.tools_notice.1);
+                }
+            });
             if cfg!(windows) {
                 ui.weak("On Windows this requires the command-line download, phydre.exe.");
             }
@@ -1747,11 +1796,14 @@ impl Window {
                         });
                     });
                 } else if let Some(mark) = self.backup_serial.as_ref().map(|m| self.home.join(m).join(backup::CUT_OFF)).filter(|p| p.exists()) {
-                    let missing_orig = std::fs::read_to_string(&mark).ok()
-                        .and_then(|raw| raw.lines().find_map(|l| l.strip_prefix("dir=")).map(str::trim).map(str::to_owned))
-                        .is_some_and(|dir| !dir.is_empty() && !self.saved.iter().any(|(b, _)| b.dir.file_name().and_then(|n| n.to_str()) == Some(dir.as_str())));
+                    let dir = std::fs::read_to_string(&mark).ok()
+                        .and_then(|raw| raw.lines().find_map(|l| l.strip_prefix("dir=")).map(str::trim).map(str::to_owned));
+                    let several = dir.as_deref() == Some("");
+                    let missing_orig = dir.is_some_and(|dir| !dir.is_empty() && !self.saved.iter().any(|(b, _)| b.dir.file_name().and_then(|n| n.to_str()) == Some(dir.as_str())));
                     callout(ui, Badge::Stop, "Previous restore was interrupted", |ui| {
-                        if missing_orig {
+                        if several {
+                            ui.label("More than one restore was cut off. Some files may have been replaced while others were not. Restore any complete backup (all restorable files) below to finish recovery.");
+                        } else if missing_orig {
                             ui.label("Some files may have been replaced while others were not, and the original backup is no longer in this folder. Restore any complete backup (all restorable files) below to finish recovery.");
                         } else {
                             ui.label("Some files may have been replaced while others were not. Select the same backup below and restore it again to finish the remaining files.");
@@ -1983,12 +2035,9 @@ impl Window {
                                 open_folder(dir);
                             }
                             if button(ui, "Copy path") {
-                                ui.ctx().copy_text(dir.display().to_string());
-                                self.note = "Path copied".into();
+                                self.note = self.clip.copy(&dir.display().to_string());
                             }
-                            if !self.note.is_empty() {
-                                ui.weak(&self.note);
-                            }
+                            slate::said(ui, &self.note);
                         });
                         return;
                     }
@@ -2145,7 +2194,19 @@ impl Window {
         let update = self.latest_release.lock().ok().and_then(|g| g.clone());
         if slate::github_release(&mut ui, env!("CARGO_PKG_VERSION"), update.as_ref()) {
             let target = update.as_ref().map_or(release::RELEASES_URL, |r| r.url.as_str());
-            open_url(ui.ctx(), target);
+            self.web_notice.clear();
+            open_url(ui.ctx(), target, &self.unopened);
+        }
+        if let Some(url) = self.unopened.lock().ok().and_then(|mut u| u.take()) {
+            self.web_notice = match &*self.clip.copy(&url) {
+                "Copied" => "No browser opened. Address copied".into(),
+                _ => format!("No browser opened. The address: {url}"),
+            };
+        }
+        if !self.web_notice.is_empty() {
+            ui.add_space(10.0);
+            ui.add(egui::Label::new(RichText::new(&self.web_notice).weak().size(14.0)).selectable(true).truncate());
+            return;
         }
         let Some((text, now)) = s.agents.sign() else { return };
         ui.add_space(10.0);
@@ -2186,18 +2247,17 @@ impl Window {
             let lines = s.log_lines();
             ui.horizontal(|ui| {
                 if ui.button("Copy log").clicked() {
-                    ui.ctx().copy_text(files::session_log(&self.home, &lines));
-                    self.log_notice = "Copied".into();
+                    self.log_notice = self.clip.copy(&files::session_log(&self.home, &lines));
                 }
                 if ui.button("Save log…").clicked() {
-                    if let Some(path) = rfd::FileDialog::new().set_file_name("phydre-log.txt").save_file() {
-                        self.log_notice = match std::fs::write(path, files::session_log(&self.home, &lines)) {
-                            Ok(()) => "Saved".into(),
+                    if let Some(path) = rfd::FileDialog::new().set_file_name(files::dated("log")).save_file() {
+                        self.log_notice = match std::fs::write(&path, files::session_log(&self.home, &lines)) {
+                            Ok(()) => format!("Saved: {}", path.display()),
                             Err(e) => format!("Could not save log: {e}"),
                         };
                     }
                 }
-                ui.weak(&self.log_notice);
+                slate::said(ui, &self.log_notice);
             });
             let height = (ui.ctx().content_rect().height() * 0.19).min(150.0);
             ScrollArea::vertical().max_height(height).auto_shrink([false, true]).stick_to_bottom(true).show(ui, |ui| {
@@ -2262,8 +2322,10 @@ fn cancellable(s: &Shown) -> bool {
     {
         return false;
     }
-    matches!(s.busy, Some(Task::Unlock { .. } | Task::Undo(_) | Task::PairingHelp(_) | Task::Status | Task::Backup { .. } | Task::Restore { .. } | Task::Finish(_) | Task::Apps | Task::SaveApp { .. }))
+    matches!(s.busy, Some(Task::Unlock { .. } | Task::Undo(_) | Task::PairingHelp(_) | Task::Status | Task::Backup { .. } | Task::Restore { .. } | Task::Finish(_) | Task::Apps | Task::SaveApp { .. } | Task::SaveApps { .. }))
 }
+
+const NEEDS_ROOT: &str = "Needs root access: choose \"Unlock + backup & root\" in the setup";
 
 /// So many of them in the list of what agents did.
 const ACTS: usize = 12;
@@ -2300,28 +2362,25 @@ fn open_folder(p: &std::path::Path) {
     }
 }
 
-/// Opens a hardcoded GitHub release URL in the default browser, falling back to clipboard copy.
-fn open_url(ctx: &egui::Context, url: &str) {
+/// Opens a hardcoded GitHub release URL in the default browser. If none opens, the address goes into `unopened`.
+fn open_url(ctx: &egui::Context, url: &str, unopened: &Arc<Mutex<Option<String>>>) {
     if cfg!(test) || !url.starts_with(release::RELEASES_URL) {
         return;
     }
     let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-    match std::process::Command::new(program).arg(url).spawn() {
-        Ok(mut c) => {
-            let ctx = ctx.clone();
-            let url = url.to_owned();
-            std::thread::spawn(move || {
-                // On Windows `explorer` often exits 1 even when the browser opens; only treat
-                // non-zero exit as a failure on Unix.
-                let failed = c.wait().map_or(true, |s| !cfg!(windows) && !s.success());
-                if failed {
-                    ctx.copy_text(url);
-                    ctx.request_repaint();
-                }
-            });
+    let (ctx, url, unopened) = (ctx.clone(), url.to_owned(), unopened.clone());
+    let child = std::process::Command::new(program).arg(&url).spawn();
+    std::thread::spawn(move || {
+        // On Windows `explorer` often exits 1 even when the browser opens; only treat
+        // non-zero exit as a failure on Unix.
+        let opened = child.and_then(|mut c| c.wait()).is_ok_and(|s| cfg!(windows) || s.success());
+        if !opened {
+            if let Ok(mut u) = unopened.lock() {
+                *u = Some(url);
+            }
+            ctx.request_repaint();
         }
-        Err(_) => ctx.copy_text(url.to_owned()),
-    }
+    });
 }
 
 /// Tasks that fill the whole window.
@@ -2413,7 +2472,7 @@ pub fn open() -> crate::Res<()> {
         viewport,
         ..Default::default()
     };
-    let make: eframe::AppCreator = Box::new(|c| Ok(Box::new(Real(Window::new(&c.egui_ctx, Box::new(Usb::default()), Box::new(Cable), Table::load(), files::records())))));
+    let make: eframe::AppCreator = Box::new(|c| Ok(Box::new(Real(Window::new(&c.egui_ctx, Box::new(Usb::default()), Box::new(Cable), Table::load(), files::records(), Clip::of(c))))));
     eframe::run_native("phydre-unlock", options, make).map_err(|e| {
         // On Windows main.rs says what to do instead.
         let more = if cfg!(windows) { "" } else { ". Everything also works from the command line: phydre help" };

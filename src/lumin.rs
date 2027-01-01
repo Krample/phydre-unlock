@@ -171,6 +171,7 @@ pub fn finish(l: &mut dyn Lumin, root: bool, say: &mut dyn FnMut(&str), stopped:
 /// two minutes are over: the headset can also refuse within a moment, and then three were over after 16
 /// seconds (a user's headset, 2026-12-31). `pause` waits and says how long it all took so far.
 fn until_root(l: &mut dyn Lumin, say: &mut dyn FnMut(&str), stopped: &dyn Fn() -> bool, pause: &mut dyn FnMut() -> Duration) -> Res<()> {
+    let mut cable = 0;
     for tries in 1.. {
         if stopped() {
             return Err(STOPPED.into());
@@ -180,8 +181,9 @@ fn until_root(l: &mut dyn Lumin, say: &mut dyn FnMut(&str), stopped: &dyn Fn() -
             Ok(t) => format!("the headset answered: {}", t.trim()),
             Err(e) => e,
         };
-        // Waiting helps against none of these.
-        if why.starts_with("USB: ") || why == mldb::NOT_OURS || why == mldb::ONLY_ONE {
+        cable += u32::from(why.starts_with("USB: "));
+        // Waiting helps against none of these. Other trouble on the cable is often over at once.
+        if why == mldb::NOT_OURS || why == mldb::ONLY_ONE || why.starts_with("USB: ") && (cable >= 3 || mldb::away(&why)) {
             return Err(why);
         }
         if tries == 1 {
@@ -442,7 +444,14 @@ mod tests {
         assert_eq!(go(&[no], 5, 99), (Err(no.into()), 24, 1));
         assert_eq!(go(&[no], 50, 99).1, 3, "slow ones as before");
         assert_eq!(go(&[no], 200, 99).1, 3);
-        for hopeless in ["USB: no headset found", mldb::NOT_OURS, mldb::ONLY_ONE] {
+        assert_eq!(go(&["USB: Pipe error", "uid=0(root)"], 5, 99), (Ok(()), 2, 1));
+        // The headset refused for a while, as it does after a start, and only then the cable had trouble.
+        assert_eq!(go(&[no, no, no, "USB: Pipe error", "uid=0(root)"], 5, 99), (Ok(()), 5, 1));
+        assert_eq!(go(&["USB: Operation timed out"], 5, 99), (Err("USB: Operation timed out".into()), 3, 1));
+        for other in [&[][..], &[crate::usb::Mode::Fastboot], &[crate::usb::Mode::Recovery]] {
+            assert!(mldb::away(&mldb::usb::absent(other, false)) && mldb::away(&mldb::usb::absent(other, true)));
+        }
+        for hopeless in ["USB: no headset found", "USB: Access denied (insufficient permissions)", mldb::NOT_OURS, mldb::ONLY_ONE] {
             assert_eq!(go(&[hopeless], 5, 99), (Err(hopeless.into()), 1, 0));
         }
         assert_eq!(go(&[no], 5, 2), (Err(STOPPED.into()), 2, 1));
