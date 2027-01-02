@@ -170,6 +170,8 @@ Because AES operates on 16-byte blocks, `data/patches-0.98.35.txt` can simply sa
 
 If a headset runs a different build, Phydre normally stops as soon as it checks `ro.build.fingerprint`. That includes the Business Edition (`A4D.220708.01`), which also calls itself `0.98.35` (its update file does not open with Creator Edition keys, and nobody has compared its system partition). Before it stops, it compares the known blocks with 0.98.35 and notes the result in `journal.txt`. Even with experimental firmware testing on, it writes nothing if the release name is elsewhere or any block matches neither the stock nor the patched hash.
 
+`phydre collect` (`src/collect.rs`, `Engine::collect`) reads what somebody needs to make the changes fit such a build, with the same program for the chip. It follows the ext4 structures itself: superblock, inodes and extents are in the clear, and file names are compared as they are stored, encrypted. It reads the system that the start-up notes name; if they name none, both, and says so. See [PORTING.md](PORTING.md).
+
 ---
 
 ## Getting Past dm-verity and Reed-Solomon FEC

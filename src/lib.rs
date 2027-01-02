@@ -3,6 +3,7 @@ pub mod about;
 pub mod backup;
 pub mod capture;
 pub mod cli;
+pub mod collect;
 pub mod driver;
 pub mod engine;
 pub mod files;

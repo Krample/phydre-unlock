@@ -3,6 +3,7 @@
 use crate::{
     about,
     capture::{self, Slot, System, Verity, NOTES},
+    collect::{self, Collection},
     files, hex,
     job::{End, Job},
     plan::{self, Kept, Plan, State},
@@ -112,6 +113,10 @@ pub const DO_NOT_START: &str = "Do not turn on this headset yet: a previous syst
 pub const STORAGE: &str = "Start the headset once normally: hold Power for 15 seconds, then press Power once briefly. Wait 2 minutes and check it again. If this message stays, save a report under Help and recovery";
 /// Never seen so far.
 pub const BOTH: &str = "both system partitions of this headset hold the same system, so this program cannot tell which one starts. Nothing was changed. Save a report under Help and recovery and ask for help";
+/// Blocks for the first and the second job over one connection: 6 and 4 transfers of 15 blocks, and 2 of text.
+/// 12 in all, as many as an unlock takes.
+const FIRST: usize = 90;
+const SECOND: usize = 60;
 /// Then something else is wrong.
 const MISSES: usize = 12;
 pub const START_BY_HAND: &str = "The headset is waiting with a dark display: hold Power for 15 seconds, then press Power once briefly to start it";
@@ -121,6 +126,10 @@ pub const ALL: [&str; 7] = ["pairing", "root", "old", "export", "native", "setup
 /// The program said that all of this very job was done.
 fn finished(answer: &[u8], job: &Job) -> bool {
     capture::lines(answer).last().is_some_and(|l| format!("ML1 {l}") == job.receipt())
+}
+
+fn last_word(lines: &[String]) -> String {
+    lines.iter().rev().find(|l| l.starts_with("FAIL")).or(lines.last()).cloned().unwrap_or("no answer".into())
 }
 
 /// The highest number of a try in the journal, from lines like "1798743242 013 read: program …".
@@ -396,6 +405,14 @@ impl<'a> Engine<'a> {
     /// Everything needed for a decision, both systems at once. `next`: how the headset waits then.
     fn read(&mut self, next: End, goal: Option<&Goal>) -> Res<View> {
         let list = self.table.read_list();
+        let all = self.answer(&list, next)?;
+        let v = self.judge(all, &list, goal)?;
+        self.settle(&v)?;
+        Ok(v)
+    }
+
+    /// The start-up notes, and these blocks of both systems.
+    fn answer(&mut self, list: &[u32], next: End) -> Res<std::collections::BTreeMap<u32, crate::Page>> {
         let mut job = Job { reads: vec![NOTES], end: next, ..Default::default() };
         for s in [Slot::A, Slot::B] {
             job.reads.extend(list.iter().map(|b| s.first() + b));
@@ -405,21 +422,113 @@ impl<'a> Engine<'a> {
             let data = self.send(&job, "read", None)?.expect("reads are always sent");
             let lines = capture::lines(&data);
             match (finished(&data, &job), capture::blocks(&data, &job.reads)) {
-                (true, Ok(b)) => {
-                    let v = self.judge(b, &list, goal)?;
-                    self.settle(&v)?;
-                    return Ok(v);
-                }
+                (true, Ok(b)) => return Ok(b),
                 (true, Err(e)) => {
                     why = e;
                     // One connection has no room for a second answer of this size.
                     self.back &= next != End::Wait;
                 }
-                (false, _) => why = lines.iter().rev().find(|l| l.starts_with("FAIL")).or(lines.last()).cloned().unwrap_or("no answer".into()),
+                (false, _) => why = last_word(&lines),
             }
             self.ui.step(Step::Note(format!("The answer is not usable ({why}). Nothing was changed. Reading again.")));
         }
         Err(format!("three unusable answers: {why}. Use another USB port directly on the computer and try again. If it stays, save a report and ask for help"))
+    }
+
+    /// Reads what somebody needs to make the changes fit this headset's release. `asked`: more blocks of
+    /// its system, by number. Writes nothing, on any release. If it cannot get all, it gives what it has.
+    /// More than one only if nothing tells which system the headset starts.
+    pub fn collect(&mut self, asked: &[u32]) -> Res<Vec<Collection>> {
+        let r = self.gather(asked);
+        self.advise(r)
+    }
+
+    fn gather(&mut self, asked: &[u32]) -> Res<Vec<Collection>> {
+        let list = self.table.read_list();
+        let all = self.answer(&list, End::Wait)?;
+        // As after every look: is something of ours half done? A refusal is no news here.
+        if let Err(e) = self.judge(all.clone(), &list, None).and_then(|v| self.settle(&v)) {
+            self.note(&format!("collect goes on: {e}"))?;
+        }
+        let notes = capture::verity(&all[&NOTES]).ok();
+        let systems = [Slot::A, Slot::B].map(|slot| System { slot, blocks: list.iter().map(|b| (*b, all[&(slot.first() + b)])).collect() });
+        let running: Vec<&System> = systems.iter().filter(|s| notes.as_ref().is_some_and(|n| s.runs(n) || s.slips(n))).collect();
+        // Without notes that name one: whatever looks like a system.
+        let whole: Vec<&System> = systems.iter().filter(|s| s.check().is_ok()).collect();
+        let (wanted, sure) = match (&running[..], &whole[..]) {
+            // Both the same: then it does not matter which.
+            ([one, ..], _) => (vec![*one], true),
+            (_, []) => (systems.iter().collect(), false),
+            _ => (whole, false),
+        };
+        let (mut done, mut open) = (vec![], true);
+        for s in wanted {
+            let about = format!(
+                "{}, {}, {}",
+                s.slot.letter().to_uppercase(),
+                if sure { "the one that the headset starts" } else { "A GUESS: the headset's notes do not tell which system it starts" },
+                s.check().map_or_else(|e| e, |_| "signed table as in 0.98.35".into())
+            );
+            self.note(&format!("collect from system {about}"))?;
+            let (have, missing) = self.fetch(s, asked, &mut open)?;
+            let stuck = missing.is_some();
+            done.push(Collection::new(self.table, &have, asked, &about, missing, (!sure).then_some(s.slot)));
+            if stuck {
+                break;
+            }
+        }
+        Ok(done)
+    }
+
+    /// All that is needed from one system, and why something is missing. `open`: the program on the chip
+    /// has room for one more job over this connection.
+    fn fetch(&mut self, system: &System, asked: &[u32], open: &mut bool) -> Res<(collect::Blocks, Option<String>)> {
+        let first = system.slot.first();
+        let mut have = system.blocks.clone();
+        let (mut bad, mut missing) = (0, None);
+        let mut guess = collect::likely();
+        loop {
+            let mut want = collect::find(self.table, &have).need;
+            want.extend(asked);
+            // Only worth a place in a job that is sent anyway.
+            want.append(&mut guess);
+            let mut seen = std::collections::HashSet::new();
+            want.retain(|b| !have.contains_key(b) && seen.insert(*b));
+            if want.is_empty() {
+                break;
+            }
+            // The chip's own code sends about 13 times over one connection. So each takes two jobs.
+            *open &= self.back;
+            let left = want.len();
+            want.truncate(if *open { SECOND } else { FIRST });
+            self.ui.step(Step::Note(format!("Reading {} more blocks{}. Nothing is changed.", want.len(), if left > want.len() { format!(", then at least {} others", left - want.len()) } else { String::new() })));
+            let job = Job { reads: want.iter().map(|b| first + b).collect(), end: if *open { End::Recovery } else { End::Wait }, ..Default::default() };
+            let data = match self.send(&job, "collect", None) {
+                Ok(d) => d.expect("reads are always sent"),
+                Err(e) if e == STOPPED => return Err(e),
+                Err(e) => {
+                    missing = Some(e);
+                    break;
+                }
+            };
+            *open = job.end == End::Wait;
+            match capture::blocks(&data, &job.reads) {
+                Ok(b) if finished(&data, &job) => have.extend(b.into_iter().map(|(b, p)| (b - first, p))),
+                r => {
+                    let why = r.err().unwrap_or_else(|| last_word(&capture::lines(&data)));
+                    self.ui.step(Step::Note(format!("The answer is not usable ({why}). Nothing was changed. Reading again.")));
+                    bad += 1;
+                    if bad == 3 {
+                        missing = Some(format!("three unusable answers, the last one: {why}"));
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(why) = &missing {
+            self.note(&format!("collect is not complete: {why}"))?;
+        }
+        Ok((have, missing))
     }
 
     fn judge(&mut self, all: std::collections::BTreeMap<u32, crate::Page>, list: &[u32], goal: Option<&Goal>) -> Res<View> {

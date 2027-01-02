@@ -22,7 +22,7 @@ fn state(mode: u32) -> Vec<u8> {
 
 /// The notes as `init` of 0.98.35 treats them (functions at 0x2581d0, 0x2598b0 and 0x2599f0 of the program
 /// in its start-up image): `fscanf("%63s %u\n")` to find a value, `fprintf("%s %u\n")` and `"eod 0\n"` to add one.
-struct Lumin(Vec<u8>);
+pub(super) struct Lumin(Vec<u8>);
 
 impl Lumin {
     /// A partition that was never used, or one that begins like this.
@@ -31,12 +31,12 @@ impl Lumin {
         v.resize(3 * BS, 0);
         Lumin(v)
     }
-    fn new() -> Lumin {
+    pub(super) fn new() -> Lumin {
         let mut p = [0; BS];
         p[..4].copy_from_slice(&MAGIC);
         Lumin::with(&p)
     }
-    fn page(&self) -> Page {
+    pub(super) fn page(&self) -> Page {
         self.0[..BS].try_into().unwrap()
     }
     fn skip(&self, mut p: usize) -> usize {
@@ -78,7 +78,7 @@ impl Lumin {
     }
 
     /// One start of the headset. The mode that the system and the vendor partition get.
-    fn start(&mut self, system: &[u8; 32], vendor: &[u8; 32]) -> [u32; 2] {
+    pub(super) fn start(&mut self, system: &[u8; 32], vendor: &[u8; 32]) -> [u32; 2] {
         [("system", system), ("vendor", vendor)].map(|(name, sum)| {
             let (s, _) = self.find(&format!("verity_state_{name}"), 12);
             let (l, _) = self.find(&format!("verity_lastsig_{name}"), 32);

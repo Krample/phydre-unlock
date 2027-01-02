@@ -2,6 +2,7 @@
 use crate::{
     about::{self, About},
     backup::{self, images::Extra, restore::What, Saved},
+    collect,
     engine::{Need, Step, DO_NOT_START, STOPPED},
     files,
     lumin::{self, Cable, Lumin},
@@ -157,6 +158,7 @@ fn failure(task: &Task) -> &'static str {
         Task::Backup { .. } => "Backup failed",
         Task::Restore { .. } => "Restore failed",
         Task::Status => "Headset check failed",
+        Task::Collect(_) => "Collecting failed",
         Task::PairingHelp(_) => "Pairing failed",
         Task::Undo(_) => "Undo failed",
         _ => "Setup failed",
@@ -509,7 +511,7 @@ impl Window {
         card(ui, edge, |ui| {
             let (title, text) = match here {
                 _ if blocked => ("Finish incomplete setup", "Phydre will check what is missing and finish the remaining changes."),
-                _ if hard_blocked => ("Unsupported Lumin OS version", "Setup only supports Lumin OS 0.98.35. You can still view saved backups and save diagnostic reports."),
+                _ if hard_blocked => ("Unsupported Lumin OS version", "Setup only supports Lumin OS 0.98.35. You can help us support yours: Help and recovery > Collect files. Saved backups and reports stay available."),
                 _ if experimental_os => ("Untested Lumin OS version (experimental mode)", "Phydre checks every known block first. If the release name is elsewhere or any block differs, nothing is changed."),
                 _ if set_up => ("This headset is already set up", "Unlocked, paired, and root-enabled. Ready for apps and backups."),
                 Some(a) if a.trusts && a.root.is_none() => ("Set up a new or reset headset", "Checking whether this headset is already set up…"),
@@ -958,7 +960,7 @@ impl Window {
                 callout(ui, Badge::Error, failure(t), |ui| {
                     ui.label(RichText::new(sentence(e)).size(15.5));
                 });
-                ui.label(if hopeless { "Save a diagnostic report if you want to share what was found." } else { "Click Try again to resume, or save a diagnostic report." });
+                ui.label(if hopeless { "You can help us support this version: collect files from the headset (it only reads), or save a diagnostic report." } else { "Click Try again to resume, or save a diagnostic report." });
             }
         }
         if failed && !self.note.is_empty() {
@@ -982,6 +984,15 @@ impl Window {
             }
             if hopeless && main_button(ui, "Save report…", true) || failed && !hopeless && button(ui, "Save report…") {
                 self.save_report(s);
+            }
+            if hopeless && button(ui, "Collect files…") {
+                self.note.clear();
+                self.worker.start(Task::Collect(collect::place(&self.folder)));
+            }
+            if let (Task::Collect(to), Ok(_)) = (t, r) {
+                if main_button(ui, "Open folder", true) {
+                    open_folder(to);
+                }
             }
             if back(ui, "Home") {
                 self.go(Page::Start);
@@ -2135,6 +2146,13 @@ impl Window {
                 });
             });
             card(ui, ui.visuals().widgets.noninteractive.bg_stroke.color, |ui| {
+                ui.label(slate::bold("Another Lumin OS version than 0.98.35?", 16.0));
+                ui.label(words::COLLECT);
+                if ui.add_enabled(free, egui::Button::new("Collect files")).clicked() {
+                    self.worker.start(Task::Collect(collect::place(&self.folder)));
+                }
+            });
+            card(ui, ui.visuals().widgets.noninteractive.bg_stroke.color, |ui| {
                 ui.label(slate::bold("Temporary auto-pair mode", 16.0));
                 ui.label("If the headset never prompts to trust this computer, temporarily turn auto-pair mode on, connect, then turn it off. Apps cannot be installed while it is on.");
                 if self.help_for(s) {
@@ -2322,7 +2340,7 @@ fn cancellable(s: &Shown) -> bool {
     {
         return false;
     }
-    matches!(s.busy, Some(Task::Unlock { .. } | Task::Undo(_) | Task::PairingHelp(_) | Task::Status | Task::Backup { .. } | Task::Restore { .. } | Task::Finish(_) | Task::Apps | Task::SaveApp { .. } | Task::SaveApps { .. }))
+    matches!(s.busy, Some(Task::Unlock { .. } | Task::Undo(_) | Task::PairingHelp(_) | Task::Status | Task::Collect(_) | Task::Backup { .. } | Task::Restore { .. } | Task::Finish(_) | Task::Apps | Task::SaveApp { .. } | Task::SaveApps { .. }))
 }
 
 const NEEDS_ROOT: &str = "Needs root access: choose \"Unlock + backup & root\" in the setup";
@@ -2385,7 +2403,7 @@ fn open_url(ctx: &egui::Context, url: &str, unopened: &Arc<Mutex<Option<String>>
 
 /// Tasks that fill the whole window.
 fn long(t: &Task) -> bool {
-    matches!(t, Task::Unlock { .. } | Task::Undo(_) | Task::Status | Task::PairingHelp(_)) || copies(Some(t))
+    matches!(t, Task::Unlock { .. } | Task::Undo(_) | Task::Status | Task::Collect(_) | Task::PairingHelp(_)) || copies(Some(t))
 }
 
 fn copies(t: Option<&Task>) -> bool {

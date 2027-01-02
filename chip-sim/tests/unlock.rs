@@ -237,6 +237,30 @@ fn synthetic_unlock_undo_and_faults() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
+/// Collecting for another release: full jobs, as many transfers over one connection as an unlock, and no write at all.
+#[test]
+fn collecting_only_reads() {
+    for slot in [Slot::A, Slot::B] {
+        let (table, mut disk) = synthetic(slot);
+        let asked: Vec<u32> = (600_000..600_200).collect();
+        for b in phydre_unlock::collect::likely().into_iter().chain(asked.iter().copied()) {
+            disk.entry(slot.first() + b).or_insert(noise(b));
+        }
+        for trouble in [None, Some((1, 40, Fault::Error)), Some((2, 40, Fault::Silent))] {
+            let home = std::env::temp_dir().join(format!("ml1-sim-collect-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&home);
+            let mut h = Simulated { chip: Chip::new(disk.clone()), sessions: 0, most_transfers: 0, waits: false, first: None, buttons: 0, ways: 0, writes: 0, trouble };
+            let c = Engine::new(&mut h, &mut Yes, &table, home.clone()).collect(&asked).unwrap().remove(0);
+            assert_eq!(c.missing, None, "{slot:?} {trouble:?}");
+            assert!(asked.iter().all(|b| c.blocks[b] == noise(*b)));
+            assert!(h.chip.disk == disk && h.writes == 0, "{slot:?} {trouble:?}: collecting must not write");
+            assert!(h.most_transfers <= 12, "{} transfers", h.most_transfers);
+            eprintln!("{slot:?} {trouble:?}: {} jobs, way in {} times, buttons {} times, at most {} transfers", h.sessions, h.ways, h.buttons, h.most_transfers);
+            let _ = std::fs::remove_dir_all(&home);
+        }
+    }
+}
+
 #[test]
 fn on_a_real_headsets_blocks() {
     let Some(dir) = std::env::var_os("ML1_EVIDENCE").map(PathBuf::from) else {

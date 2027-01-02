@@ -11,6 +11,8 @@ use crate::{
 };
 use std::{cell::RefCell, collections::BTreeMap, fs, io::{Seek, SeekFrom, Write}, path::PathBuf};
 
+mod collect;
+
 /// Storage of an imitation headset: blocks by their absolute number.
 type Disk = BTreeMap<u32, Page>;
 

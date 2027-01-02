@@ -21,17 +21,21 @@ pub fn max_units(block: u32) -> usize {
     if block == 27_538 { 17 } else { 4 }
 }
 
+#[derive(Clone)]
 pub struct Unit {
     pub at: usize,
     pub old: [u8; 16],
     pub new: [u8; 16],
 }
 
+#[derive(Clone)]
 pub struct Patch {
     pub name: String,
     pub group: String,
     pub what: String,
     pub file: String,
+    /// Where the change lies in that file.
+    pub offset: usize,
     pub block: u32,
     pub old_sha: String,
     pub new_sha: String,
@@ -41,6 +45,7 @@ pub struct Patch {
     pub usual: Option<[u8; 2]>,
 }
 
+#[derive(Clone)]
 pub struct Table(pub Vec<Patch>);
 
 /// Where the two check bytes of a changed byte lie.
@@ -94,6 +99,7 @@ impl Table {
                     group: w[2].into(),
                     what: w[3..].join(" "),
                     file: String::new(),
+                    offset: 0,
                     block: 0,
                     old_sha: String::new(),
                     new_sha: String::new(),
@@ -107,7 +113,7 @@ impl Table {
             let p = all.last_mut().ok_or_else(bad)?;
             let at = |s: &str| usize::from_str_radix(s.trim_start_matches("0x"), 16).map_err(|_| bad());
             match (w[0], w.len()) {
-                ("file", 3) => p.file = w[1].into(),
+                ("file", 3) => (p.file, p.offset) = (w[1].into(), at(w[2])?),
                 ("block", 4) => {
                     p.block = w[1].parse().map_err(|_| bad())?;
                     p.old_sha = w[2].into();

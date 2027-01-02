@@ -26,6 +26,8 @@ pub enum Task {
     /// `true`: also forbid changes again. Only for a headset that nothing else has changed.
     Undo(bool),
     Status,
+    /// What is needed for another release, as a file in this folder.
+    Collect(PathBuf),
     PairingHelp(bool),
     AllowUsb,
     /// Pair, open the root shell (if `true`), list the apps.
@@ -141,6 +143,7 @@ impl Task {
             Self::Unlock { .. } => "Headset setup",
             Self::Undo(_) => "System restore",
             Self::Status => "System check",
+            Self::Collect(_) => "Collecting files",
             Self::PairingHelp(_) => "Temporary auto-pair mode",
             Self::AllowUsb => "USB permissions",
             Self::Finish(_) => "Headset connection",
@@ -654,6 +657,14 @@ impl Work {
                 let v = e.look()?;
                 Ok(format!("{}\n{}.", status(e, &v)?, e.advice().unwrap_or_default()))
             }),
+            Task::Collect(to) => {
+                let table = self.table.clone();
+                self.engine(&Goal::AsShipped, |e| {
+                    let c = e.collect(&[])?;
+                    let saved = crate::collect::save(&c, &table, to)?;
+                    Ok(format!("{saved}\n\n{}.", e.advice().unwrap_or_default()))
+                })
+            }
             Task::AllowUsb => driver::allow().map(|_| "USB access is now enabled. If the headset still isn't detected, unplug and reconnect the cable.".into()),
             Task::Finish(root) => {
                 let face = &self.face;

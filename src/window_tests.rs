@@ -2146,3 +2146,34 @@ fn an_address_that_no_browser_opens_is_copied_and_said() {
     *b.h.state().unopened.lock().unwrap() = Some(format!("{url}/new"));
     b.wait(&format!("No browser opened. The address: {url}/new"));
 }
+
+/// Somebody whose release does not fit, from the refusal to the file that helps with a port.
+#[test]
+fn a_refused_headset_offers_to_collect_files() {
+    let mut b = Bench::new("collect");
+    let dir = b.h.state().home.join("copies");
+    std::fs::create_dir_all(&dir).unwrap();
+    b.h.state_mut().folder = dir.clone();
+    b.cable(|c| {
+        let first = crate::capture::Slot::A.first();
+        let page = c.fake.disk.get_mut(&(first + crate::table::BUILD_PROP[0])).unwrap();
+        let at = page.windows(4).position(|w| w == b"/A4C").unwrap();
+        page[at + 3] = b'D';
+        for n in crate::collect::likely() {
+            c.fake.disk.entry(first + n).or_insert([0; crate::BS]);
+        }
+        c.seen = one(Mode::Fastboot, None);
+    });
+    b.click("Help and recovery");
+    b.wait("Another Lumin OS version than 0.98.35?");
+    b.click("Check the headset");
+    b.wait("Headset check failed");
+    b.wait("Collect files…");
+    b.cable(|c| (c.seen, c.fake.waits) = (one(Mode::Fastboot, None), 0));
+    b.click("Collect files…");
+    b.wait("Nothing was changed. Saved as");
+    b.h.get_by_label("Open folder");
+    let files: Vec<_> = std::fs::read_dir(crate::collect::place(&dir)).unwrap().map(|f| f.unwrap().file_name()).collect();
+    assert_eq!(files, ["phydre-files-0.98.35-A4D.220708.01.zip"]);
+    assert_eq!(b.headset.0.lock().unwrap().fake.changes, 0);
+}

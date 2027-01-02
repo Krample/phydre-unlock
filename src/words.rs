@@ -37,6 +37,18 @@ These patches have worked on eight headsets, three of them unlocked with Phydre.
 pub const UNLOCKED: &str = "The headset is unlocked and restarting automatically. This takes 1 to 2 minutes. \
 If the display is still dark after 2 minutes, press Power once briefly, then put the headset on and wait for the home menu.";
 
+/// Before files are collected.
+pub const COLLECT: &str = "This helps to make Phydre work with other Lumin OS versions. It only reads: some of the headset's system files, nothing of yours, and no serial number. \
+It enters recovery mode at least once and up to about five times, 2 to 3 minutes each. It asks for the two buttons again only after a miss.";
+
+/// What to do with the file.
+pub fn collected(files: &[std::path::PathBuf], missing: Option<&str>) -> String {
+    let more = missing.map_or(String::new(), |w| format!("\nIt is not complete ({}). It can help all the same; or try again.", w.trim_end_matches('.')));
+    let names: Vec<String> = files.iter().map(|f| f.display().to_string()).collect();
+    let (both, these, them) = if files.len() > 1 { ("\nThe headset does not tell which of its two systems it starts, so there is one file for each.", "both files", "They hold") } else { ("", "this file", "It holds") };
+    format!("Nothing was changed. Saved as {}{both}{more}\nSend {these} to the person who asked you for it, in a private message. {them} parts of Magic Leap's software, so please do not publish {}.", names.join("\nand ") , if files.len() > 1 { "them" } else { "it" })
+}
+
 /// Nothing had to be written, so the headset still waits in recovery mode.
 pub const ALREADY: &str = "Everything is already in place, so nothing was written. The headset is waiting with a dark display: hold Power for 15 seconds, then press Power once briefly to start it.";
 
