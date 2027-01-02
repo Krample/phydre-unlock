@@ -44,7 +44,8 @@ pub fn other_edition(release: &str) -> &'static str {
 }
 
 /// In every refusal that lies in the headset's system. The window then offers no second try.
-pub const FINAL: &str = "Phydre cannot unlock this headset as it is, and trying again will not change that. A report helps us with other releases";
+pub const FINAL: &str = "Phydre cannot unlock this headset as it is, and trying again will not change that. \
+To help us support it, collect files from it: Help and recovery > Collect files, or the command phydre collect. That only reads";
 
 /// Why this program changes nothing on a headset with this release.
 pub fn refusal(release: &str) -> String {

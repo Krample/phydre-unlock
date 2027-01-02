@@ -1,0 +1,22 @@
+# What `phydre collect` looks for in the system partition of another Lumin release.
+# Holds no keys and no content of files.
+#
+# name    path  its name as it lies in the directory: names are stored encrypted, and came out the same in
+#         0.98.33 and 0.98.35. Those of the top folder are readable.
+# likely  blocks that hold the file system's tables, folders and notes about files in 0.98.35. Only a guess for the first
+#         look, so that most headsets need it only once. What is somewhere else is found all the same.
+
+name /build.prop 6275696c642e70726f70
+name /bin 62696e
+name /bin/init.ml.graph_pss.sh b3408d3421d73d58b75fe64a5ed82594f9986b0c
+name /bin/loginstatus c18223850e80e5eea73c74433d102157
+name /bin/mlpm 5e933e91de9816de7b8c779ed19bfa45
+name /bin/oobeservice b42665b96bbbbcc466369c9e0b75f052
+name /bin/packagemanagerservice ff8492b7c14aabac51e45b58fb2c02332e02e80dd3cb13a8
+name /lib64 6c69623634
+name /lib64/libinstallutils.so d76c85f7fe24d8b0c76ef7f238e49578545ae9aa
+name /lib64/libsecure_app_management.so 2f750c9b474644fbc0e6d3b395984e44d31734fc0b9b5e9c798db353
+name /lib 6c6962
+name /lib/modules 8c3b83db52057b523c4db63d75f4167c
+name /lib/modules/wearable_comm2k_iostr.ko e3c3dc30b8adc01a8596b8a13e5982b91d2802a5c6ace613
+likely 0 1 515 529 531 533 535 543 851 864 877 897 1022 1023 27540 28651 29820 31125 31226 98301 134389 134415 134477 134478 134479 134480 134481 154080 409222 1625029 1625030

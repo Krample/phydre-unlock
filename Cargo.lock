@@ -2472,7 +2472,7 @@ dependencies = [
 
 [[package]]
 name = "phydre-unlock"
-version = "0.8.5"
+version = "0.8.6"
 dependencies = [
  "arboard",
  "eframe",

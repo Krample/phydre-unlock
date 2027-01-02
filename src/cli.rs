@@ -2,7 +2,7 @@
 use crate::{
     about::About,
     backup::{self, images::Extra, restore::What, Saved, Talk, Watch},
-    driver,
+    collect, driver,
     engine::{Engine, Goal, Step, Ui, DO_NOT_START, STOPPED},
     files,
     lumin::{self, Cable, Lumin},
@@ -58,6 +58,13 @@ Backup (needs the root shell; the headset stays on and awake)
   restore BACKUP         compares, asks, and puts files back. Never a partition, never keys
     --calibration          only the factory's calibration
     --in-use               also files that are in use at the moment
+
+Another Lumin release than 0.98.35
+  collect                reads what is needed to make the changes fit there, into one file to send to
+                         whoever makes them fit. Writes nothing. Headset in fastboot, as for unlock
+    BLOCK or FROM-TO       also these blocks of its system, if somebody asked you for them
+  port FILE.zip          what such a file tells, and the beginning of a patch table. Without a headset
+    NEW.img                also as an image of the system partition, with gaps
 
 Your own script apps
   new FOLDER             begins one, from the included example
@@ -480,6 +487,8 @@ fn doing(words: &[&str]) -> Option<String> {
         "unlock" => "unlocking".into(),
         "undo" => "undoing the unlock".into(),
         "status" => "checking the system".into(),
+        "collect" => "collecting files for another release".into(),
+        "port" => format!("looking at {file}"),
         "pairing-help" => format!("switching pairing help {of}"),
         "finish" => "connecting".into(),
         "pair" => "pairing".into(),
@@ -715,6 +724,15 @@ fn work(args: &[String], me: &Me) -> Res<()> {
         [driver::WORD, parent] => return driver::serve(parent.parse().ok()),
         #[cfg(windows)]
         [driver::WORD] => return allow_usb(),
+        ["port", file, ref to @ ..] if to.len() < 2 => {
+            let (table, have) = (Table::load(), collect::open(Path::new(file))?);
+            print(format!("{}\n{}", collect::report(&table, &have), collect::draft(&table, &have)))?;
+            if let Some(to) = to.first() {
+                collect::image(&have, Path::new(to))?;
+                println!("\n{to}: an image with only these {} blocks, zeros elsewhere", have.len());
+            }
+            return Ok(());
+        }
         ["doctor"] => return doctor(),
         ["report"] if on("--save") => return saved("report", &files::report(&files::records(), &[])),
         ["report"] => return print(files::report(&files::records(), &[])),
@@ -730,6 +748,12 @@ fn work(args: &[String], me: &Me) -> Res<()> {
             worker::unlock_goal(!on("--home"), on("--root"))
         }
         ["status"] => Goal::AsShipped,
+        ["collect", ref more @ ..] => {
+            // Before the way in, which takes minutes.
+            collect::asked(more)?;
+            println!("{}\n", words::COLLECT);
+            Goal::AsShipped
+        }
         ["undo"] if on("--as-shipped") => {
             if on("--keep-allowed") {
                 return Err("these options contradict each other".into());
@@ -751,6 +775,16 @@ fn work(args: &[String], me: &Me) -> Res<()> {
     if words[0] == "status" {
         let v = e.look()?;
         return print(format!("{}\n{}.", worker::status(&e, &v)?, e.advice().unwrap_or_default()));
+    }
+    if words[0] == "collect" {
+        let c = e.collect(&collect::asked(&words[1..])?)?;
+        let saved = collect::save(&c, &table, &collect::place(&backup::root()))?;
+        let advice = e.advice().unwrap_or_default();
+        for c in &c {
+            println!("\n{}", c.text);
+        }
+        print(format!("{saved}\n{advice}."))?;
+        return if c.iter().all(|c| c.missing.is_none()) { Ok(()) } else { Err("not everything could be read".into()) };
     }
     if !e.bring(&goal)? {
         return print(format!("\n{}", words::ALREADY));
