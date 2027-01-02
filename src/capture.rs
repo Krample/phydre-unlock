@@ -84,42 +84,62 @@ pub struct Verity {
     /// 0 stopped after an error, 1 only log, 2 restart on a changed block (as shipped)
     pub mode: u32,
     pub mode_at: usize,
-    /// Which system partition it started last.
+    /// Which system partition it started last. Its place is only certain if this is the sum of a
+    /// signature that is there, see `System::runs`.
     pub last: [u8; 32],
+    /// White space before `last` that does not belong to it.
+    pub blanks: usize,
 }
 
 const NOT_YET: &str = "Lumin has not written its boot verification settings yet. Start the headset once normally, wait for the first screen, and try again";
 
+/// Worked out from the start-up program of 0.98.35, never seen on a headset.
+pub const SLIPS: &str = "Lumin cannot keep its boot verification settings on this headset: it forgets them at every start, because of one byte in the signature of its system. After an unlock it would restart for ever";
+
+/// What C's `isspace` takes for white space.
+fn blank(b: u8) -> bool {
+    matches!(b, b' ' | 9..=13)
+}
+
+/// Lumin's `init` looks for a note with `fscanf("%63s %u\n")`. That `\n` skips any white space, not only
+/// the end of the line, so a value begins at the first other byte. `init` itself writes none there, but
+/// leaves some behind when the sum of a signature begins with it, see `System::slips`.
+///
+/// So white space is taken before that one value, which the caller compares with the signature, and after
+/// both notes that count, where it cannot move them. Anywhere else nothing explains or proves it.
 pub fn verity(page: &Page) -> Res<Verity> {
     if page[..4] != 0x0156_4C54u32.to_le_bytes() {
         return Err(NOT_YET.into());
     }
-    let (mut p, mut state, mut last) = (4, vec![], None);
+    let (mut p, mut state, mut last) = (4, vec![], vec![]);
     while let Some(nl) = page[p..(p + 80).min(BS)].iter().position(|&b| b == b'\n').map(|i| p + i) {
-        let line = String::from_utf8_lossy(&page[p..nl]).into_owned();
-        let w: Vec<&str> = line.split_whitespace().collect();
-        let Some(len) = (w.len() == 2 && w[0] != "eod").then(|| w[1].parse::<usize>().ok()).flatten() else { break };
-        let at = nl + 1;
-        if at + len > BS {
+        let w: Vec<&[u8]> = page[p..nl].split(|b| blank(*b)).filter(|w| !w.is_empty()).collect();
+        let [tag, len] = w[..] else { break };
+        let Some(len) = std::str::from_utf8(len).ok().and_then(|l| l.parse::<usize>().ok()) else { break };
+        if tag == b"eod" || tag.len() > 63 || !tag.iter().all(u8::is_ascii_graphic) {
+            break;
+        }
+        let blanks = page[nl + 1..].iter().take_while(|b| blank(**b)).count();
+        let at = nl + 1 + blanks;
+        if len > BS - at {
             return Err("the boot verification settings are damaged".into());
         }
-        // The start-up program skips white space here, so the places would not be certain.
-        if len > 0 && matches!(page[at], b' ' | 9..=13) {
-            return Err("the boot verification settings cannot be read reliably".into());
-        }
-        match w[0] {
-            "verity_state_system" if len == 12 => state.push(at),
-            "verity_lastsig_system" if len == 32 => last = Some(page[at..at + 32].try_into().unwrap()),
+        match &page[p..nl] {
+            b"verity_lastsig_system 32" => last.push((at, blanks)),
+            _ if blanks > 0 && (state.is_empty() || last.is_empty()) => {
+                return Err("the boot verification settings cannot be read reliably".into());
+            }
+            b"verity_state_system 12" => state.push(at),
             _ => {}
         }
         p = at + len;
     }
-    let ([at], Some(last)) = (&state[..], last) else { return Err(NOT_YET.into()) };
+    let ([at], [(sum, blanks)]) = (&state[..], &last[..]) else { return Err(NOT_YET.into()) };
     let word = |i: usize| u32::from_le_bytes(page[at + i..at + i + 4].try_into().unwrap());
     if word(0) != 0x83C0_AE9D || word(4) != 1 || word(8) > 2 {
         return Err("the boot verification settings have an unknown format".into());
     }
-    Ok(Verity { page: *page, mode: word(8), mode_at: at + 8, last })
+    Ok(Verity { page: *page, mode: word(8), mode_at: at + 8, last: page[*sum..sum + 32].try_into().unwrap(), blanks: *blanks })
 }
 
 impl Verity {
@@ -194,7 +214,21 @@ impl System {
 
     /// Is this the system that the headset really starts? A change to the other one has no effect.
     pub fn runs(&self, v: &Verity) -> bool {
-        sha_raw(&self.blocks[&table::IDENTITY][8..264]) == v.last
+        self.sum() == v.last
+    }
+
+    fn sum(&self) -> [u8; 32] {
+        sha_raw(&self.blocks[&table::IDENTITY][8..264])
+    }
+
+    /// It started last, but the sum of its signature begins with white space. Lumin skips that when it
+    /// looks for its note, so it finds something else, takes the system for a new one at every start,
+    /// writes the sum again further on, and forbids changed blocks again. With a changed block such a
+    /// headset would restart for ever, whatever was written into the notes.
+    pub fn slips(&self, v: &Verity) -> bool {
+        let sum = self.sum();
+        let n = sum.iter().take_while(|b| blank(**b)).count();
+        n > 0 && v.last.starts_with(&sum[n..])
     }
 
     pub fn release(&self) -> Option<String> {

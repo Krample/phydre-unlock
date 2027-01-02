@@ -14,6 +14,8 @@ use std::{cell::RefCell, collections::BTreeMap, fs, io::{Seek, SeekFrom, Write},
 /// Storage of an imitation headset: blocks by their absolute number.
 type Disk = BTreeMap<u32, Page>;
 
+mod boot_notes;
+
 fn noise(seed: u32) -> Page {
     let mut x = seed.wrapping_mul(2_654_435_761) | 1;
     std::array::from_fn(|_| {
