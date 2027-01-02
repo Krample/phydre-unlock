@@ -429,6 +429,12 @@ impl<'a> Engine<'a> {
         for s in &systems {
             let _ = self.note(&s.layout_summary(s.runs(&notes)));
         }
+        if notes.blanks > 0 {
+            let _ = self.note(&format!("notes: {} blanks before the signature, mode {}", notes.blanks, notes.mode));
+        }
+        if systems.iter().any(|s| s.slips(&notes)) {
+            return Err(format!("{}. Nothing was changed. {}", capture::SLIPS, about::FINAL));
+        }
         let mut last = systems.into_iter().filter(|s| s.runs(&notes));
         let system = last.next().ok_or("neither system partition is the one that started last. Start the headset once normally and begin again")?;
         // Both hold the very same system, and the notes only name its signature. A guess could change

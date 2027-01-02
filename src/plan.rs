@@ -182,6 +182,10 @@ impl Plan {
 
     pub fn job(&self) -> Res<Job> {
         verify(&self.writes)?;
+        // Only this proves that the notes were read at the places where Lumin reads them.
+        if !self.system.runs(&self.notes) {
+            return Err("the start-up notes do not belong to this system".into());
+        }
         let first = self.system.slot.first();
         let mut changes: Vec<job::Change> =
             self.writes.iter().map(|w| job::Change { block: first + w.block, before: w.before, after: w.after }).collect();
